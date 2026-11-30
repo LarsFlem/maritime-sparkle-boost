@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { NO_STICK, type StickInput } from "./craneSim";
 
-// Keyboard layout, two hands like the two cabin levers:
-//   left  — A/D slew, W/S hoist up/down
-//   right — ↑/↓ main boom up/down, ←/→ knuckle in/out
-//   Shift slow, Space hook on / set down
+// Lever layout as in a crane cabin:
+//   left lever  — sideways slew, forward/back main boom (forward = boom down)
+//   right lever — sideways knuckle (right = jib out), forward/back winch (forward = hoist up)
+// Keyboard: left hand W/A/S/D is the left lever, right hand the arrows is the right
+// lever. Shift slow, Space hook on / set down.
 const CONTROL_KEYS = new Set([
   "KeyA", "KeyD", "KeyW", "KeyS", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight",
 ]);
@@ -83,21 +84,21 @@ export const useCraneControls = ({ enabled, onHook }: { enabled: boolean; onHook
     const k = keys.current;
     const axis = (neg: string, pos: string) => (k.has(pos) ? 1 : 0) - (k.has(neg) ? 1 : 0);
     let slew = axis("KeyA", "KeyD");
-    let hoist = axis("KeyS", "KeyW");
-    let main = axis("ArrowDown", "ArrowUp");
+    let main = axis("KeyW", "KeyS"); // lever forward (W) lowers the boom
+    let hoist = axis("ArrowDown", "ArrowUp");
     let knuckle = axis("ArrowLeft", "ArrowRight");
     let slow = k.has("ShiftLeft") || k.has("ShiftRight");
 
     const t = touch.current;
-    slew += t.left.x; hoist += t.left.y; knuckle += t.right.x; main += t.right.y;
+    slew += t.left.x; main -= t.left.y; knuckle += t.right.x; hoist += t.right.y;
 
     const pad = navigator.getGamepads?.().find(Boolean);
     if (pad) {
-      // Standard mapping: left stick axes 0/1, right stick 2/3 (up is negative).
+      // Standard mapping: left stick axes 0/1, right stick 2/3 (forward is negative).
       slew += padAxis(pad.axes[0]);
-      hoist -= padAxis(pad.axes[1]);
+      main += padAxis(pad.axes[1]); // forward lowers the boom
       knuckle += padAxis(pad.axes[2]);
-      main -= padAxis(pad.axes[3]);
+      hoist -= padAxis(pad.axes[3]);
       slow ||= !!(pad.buttons[4]?.pressed || pad.buttons[5]?.pressed);
       const hookBtn = !!pad.buttons[0]?.pressed;
       if (hookBtn && !padHookDown.current) onHookRef.current();

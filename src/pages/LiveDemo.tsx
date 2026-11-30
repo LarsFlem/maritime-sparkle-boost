@@ -522,8 +522,8 @@ const LiveDemo = () => {
                 )}
                 {webgl && mode !== "auto" && (
                   <CraneSticks
-                    left={{ x: render.stick.slew, y: render.stick.hoist }}
-                    right={{ x: render.stick.knuckle, y: render.stick.main }}
+                    left={{ x: render.stick.slew, y: -render.stick.main }}
+                    right={{ x: render.stick.knuckle, y: render.stick.hoist }}
                     onLeft={(v) => controls.setTouch("left", v)}
                     onRight={(v) => controls.setTouch("right", v)}
                     hook={{

@@ -14,9 +14,9 @@ export type CraneMode = "manual" | "semi" | "auto";
 export interface AxisCmd { slew: number; main: number; jib: number; wire: number }
 
 /**
- * Joystick deflections, -1..1, laid out like the two levers in a crane cabin:
- * left lever slews (+ = clockwise) and hoists (+ = up), right lever luffs the
- * main boom (+ = up) and works the knuckle (+ = jib out).
+ * Lever demands per axis, -1..1: slew + = clockwise, hoist + = up, main boom
+ * + = up, knuckle + = jib out. How the two cabin levers map onto these is up to
+ * the input layer (left lever: slew and main boom, right lever: knuckle and winch).
  */
 export interface StickInput { slew: number; hoist: number; main: number; knuckle: number; slow: boolean }
 export const NO_STICK: StickInput = { slew: 0, hoist: 0, main: 0, knuckle: 0, slow: false };
