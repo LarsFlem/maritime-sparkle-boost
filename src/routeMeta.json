@@ -1,0 +1,112 @@
+{
+  "site": "https://maritime-automation.no",
+  "routes": [
+    {
+      "path": "/",
+      "file": "index.html",
+      "priority": "1.0",
+      "no": {
+        "title": "Maritime Automation | Elektro og automasjon, PLS – Rogaland",
+        "description": "Konsulent innen elektro og automasjon for maritim og offshore industri: PLS-programmering (TwinCAT/Beckhoff), idriftsettelse og IECEx/ATEX. Jørpeland, Rogaland.",
+        "h1": "Automasjon for bevegelig maskineri",
+        "ogTitle": "Maritime Automation — Elektro & Automasjonsløsninger"
+      },
+      "en": {
+        "title": "Maritime Automation | Electrical & automation, PLC – Norway",
+        "description": "Electrical and automation consultant for the maritime and offshore industry: PLC programming (TwinCAT/Beckhoff), commissioning and IECEx/ATEX. Rogaland, Norway.",
+        "h1": "Automation for moving machinery",
+        "ogTitle": "Maritime Automation — Electrical & Automation Solutions"
+      }
+    },
+    {
+      "path": "/pms",
+      "file": "pms.html",
+      "priority": "0.8",
+      "no": {
+        "title": "PMS-demo: kraftstyring med synkronisering | Maritime Automation",
+        "description": "Interaktiv simulering av et power management system: tre dieselgeneratorer, lastavhengig start/stopp, synkronisering, effektreservasjon, preferansetripp og blackout-gjenoppretting.",
+        "h1": "Kraftstyringssystem (PMS)"
+      },
+      "en": {
+        "title": "PMS demo: power management with synchronising | Maritime Automation",
+        "description": "Interactive power management simulation: three diesel generators, load-dependent start/stop, synchronising, heavy-consumer reservation, preferential trip and blackout recovery.",
+        "h1": "Power management system (PMS)"
+      }
+    },
+    {
+      "path": "/dp",
+      "file": "dp.html",
+      "priority": "0.8",
+      "no": {
+        "title": "DP-demo: dynamisk posisjonering | Maritime Automation",
+        "description": "Interaktiv simulering av dynamisk posisjonering for et 80 m forsyningsskip: PID-regulering, thrustallokering, vær og strøm, thrusterfeil og joystickmodus.",
+        "h1": "Dynamisk posisjonering"
+      },
+      "en": {
+        "title": "DP demo: dynamic positioning | Maritime Automation",
+        "description": "Interactive dynamic positioning simulation of an 80 m supply vessel: PID control, thrust allocation, wind and current, thruster failures and joystick mode.",
+        "h1": "Dynamic positioning"
+      }
+    },
+    {
+      "path": "/live-demo",
+      "file": "live-demo.html",
+      "priority": "0.8",
+      "no": {
+        "title": "Krandemo: offshore kranstyring med anti-pendel | Maritime Automation",
+        "description": "Interaktiv simulering av en offshore knekkbomkran: autosekvens fra dekk til lekter, anti-pendel med input shaping, lastmomentbegrenser og PLS-logikk i strukturert tekst.",
+        "h1": "Offshore kranstyring"
+      },
+      "en": {
+        "title": "Crane demo: offshore crane control with anti-sway | Maritime Automation",
+        "description": "Interactive offshore knuckle-boom crane simulation: deck-to-barge auto sequence, input-shaping anti-sway, load-moment limiter and PLC logic in structured text.",
+        "h1": "Offshore crane control"
+      }
+    },
+    {
+      "path": "/engine-room",
+      "file": "engine-room.html",
+      "priority": "0.8",
+      "no": {
+        "title": "Maskinromsdemo: AMS-alarmer og maskinbeskyttelse | Maritime Automation",
+        "description": "Interaktiv AMS-simulering av en hovedmotor: alarmhåndtering med kvittering, smøreoljebeskyttelse med slowdown og shutdown, PI-regulert kjølevann og sylinderovervåking.",
+        "h1": "Maskinrom – alarm og overvåking"
+      },
+      "en": {
+        "title": "Engine room demo: AMS alarms and machinery protection | Maritime Automation",
+        "description": "Interactive AMS simulation of a main engine: alarm handling with acknowledgement, lube-oil protection with slowdown and shutdown, PI-controlled cooling water and cylinder monitoring.",
+        "h1": "Engine room – alarms and monitoring"
+      }
+    },
+    {
+      "path": "/hmi",
+      "file": "hmi.html",
+      "priority": "0.6",
+      "no": {
+        "title": "HMI-demo: SCADA-dashbord for offshore anlegg | Maritime Automation",
+        "description": "Interaktivt operatørdashbord for en offshore bølgegenerator-park: live telemetri, flåtekart, trender, enhetsdiagnostikk og hendelseslogg.",
+        "h1": "SCADA/HMI-dashbord"
+      },
+      "en": {
+        "title": "HMI demo: SCADA dashboard for offshore assets | Maritime Automation",
+        "description": "Interactive operator dashboard for an offshore wave-generator park: live telemetry, fleet map, trends, unit diagnostics and event log.",
+        "h1": "SCADA/HMI dashboard"
+      }
+    },
+    {
+      "path": "/data-analysis",
+      "file": "data-analysis.html",
+      "priority": "0.6",
+      "no": {
+        "title": "Dataanalyse-demo: driftsdata og vedlikehold | Maritime Automation",
+        "description": "Interaktiv analyse av historiske driftsdata: trender, korrelasjon, avviksdeteksjon, statistikk og vedlikeholdsinnsikt for en offshore bølgegenerator-park.",
+        "h1": "Dataanalyse"
+      },
+      "en": {
+        "title": "Data analysis demo: operating data and maintenance | Maritime Automation",
+        "description": "Interactive analysis of historical operating data: trends, correlation, anomaly detection, statistics and maintenance insight for an offshore wave-generator park.",
+        "h1": "Data analysis"
+      }
+    }
+  ]
+}

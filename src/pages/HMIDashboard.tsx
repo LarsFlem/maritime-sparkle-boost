@@ -294,7 +294,7 @@ const HMIDashboard = () => {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <Navbar />
-      <div className="pt-16">
+      <div id="main" role="main" className="pt-16">
         {/* Subtle CRT scan-line texture */}
         <div className="pointer-events-none fixed inset-0 z-30 hmi-scanlines" />
         {/* Top status bar */}

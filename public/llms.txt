@@ -20,9 +20,17 @@ Støtte i prosjektledelse inkludert estimering av tid og kostnader for tekniske 
 ### 3D-printing og modellering
 3D-printingstjenester med Bambu Lab H2C-printer som støtter PLA, PETG, TPU og andre materialer. Modellering og print av spesialtilpassede braketter og komponenter, rådgivning om filamentvalg, og print av skalerte modeller og prototyper.
 
+## Interaktive demoer
+
+- [Kraftstyringssystem (PMS)](https://maritime-automation.no/pms): synkronisering, lastavhengig start/stopp, preferansetripp og blackout-gjenoppretting
+- [Dynamisk posisjonering](https://maritime-automation.no/dp): PID-regulering, thrustallokering og thrusterfeil
+- [Offshore kranstyring](https://maritime-automation.no/live-demo): autosekvens, anti-pendel med input shaping og lastmomentbegrenser
+- [Maskinrom](https://maritime-automation.no/engine-room): AMS-alarmer, smøreoljebeskyttelse og PI-regulert kjølevann
+- [SCADA/HMI-dashbord](https://maritime-automation.no/hmi) og [dataanalyse](https://maritime-automation.no/data-analysis)
+
 ## Kjernekompetanse
 
-- PLC-programmering (TwinCAT / Beckhoff)
+- PLS-programmering (TwinCAT / Beckhoff)
 - HMI / SCADA-systemer
 - IECEx og ATEX-standarder
 - SolidWorks

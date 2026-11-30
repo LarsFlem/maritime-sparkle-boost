@@ -11,4 +11,16 @@ import '@fontsource/barlow/600.css'
 import App from './App.tsx'
 import './index.css'
 
+// The site used hash URLs (/#/pms) until it got real paths (/pms). Keep old shared
+// links working, and drop a ".html" the static page files might expose.
+{
+  const { hash, pathname, search } = window.location;
+  if (hash.startsWith("#/")) {
+    window.history.replaceState(null, "", hash.slice(1) || "/");
+  } else if (pathname.endsWith(".html")) {
+    const clean = pathname.replace(/(index)?\.html$/, "");
+    window.history.replaceState(null, "", (clean || "/") + search + hash);
+  }
+}
+
 createRoot(document.getElementById("root")!).render(<App />);

@@ -569,7 +569,7 @@ const LiveDemo = () => {
 
       <Navbar />
 
-      <div className="pt-16 relative z-10">
+      <div id="main" role="main" className="pt-16 relative z-10">
         {/* Top status bar */}
         <div className="border-b border-border/40 bg-card/40 backdrop-blur-sm px-6 py-2 flex items-center justify-between">
           <div className="flex items-center gap-6">

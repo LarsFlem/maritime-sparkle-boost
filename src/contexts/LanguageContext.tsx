@@ -39,9 +39,11 @@ const readInitialLanguage = (): Language => {
   } catch {
     // Private modes can throw on storage access; fall through to the default.
   }
-  // Norwegian is the primary market - only open in English when the browser
-  // explicitly asks for it.
-  return navigator.language?.toLowerCase().startsWith('en') ? 'en' : 'no';
+  // Norwegian on a first visit, whatever the browser language. The page's
+  // static HTML, title and description are Norwegian, and Googlebot crawls with
+  // an English browser: auto-switching gave it English text under Norwegian
+  // metadata. English is one click away and remembered once chosen.
+  return 'no';
 };
 
 export const LanguageProvider: React.FC<LanguageProviderProps> = ({ children }) => {
