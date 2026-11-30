@@ -7,16 +7,18 @@ import {
   craneFk,
   slewDir,
   CONTAINER_H_M,
+  CONT_L,
+  CONT_B,
   PIVOT_Z,
-  PICKUP_R,
-  PICKUP_SLEW,
-  LANDING_R,
-  LANDING_SLEW,
   BARGE_DECK_Z,
   WATER_Z,
   HULL,
   BARGE,
   SUPERSTRUCTURE,
+  PICKUP_ZONE,
+  LANDING_ZONE,
+  DECK_CARGO,
+  type PlanRect,
 } from "./craneModel";
 
 export interface CraneScene3DProps {
@@ -31,12 +33,23 @@ export interface CraneScene3DProps {
   /** Elastic boom deflection under load (visual only) */
   deflectDeg: number;
   cargoState: "deck" | "carried" | "landed";
+  /** Where the container rests (plan centre, bottom height) when it is not on the hook */
+  cargoU: number;
+  cargoV: number;
+  cargoZ: number;
+  /** The load has just hit something */
+  hitFlash: boolean;
+  /** Carried container vs the landing zone */
+  zoneState: "none" | "partial" | "inside";
+  run: { active: boolean; elapsed: number; hits: number };
+  /** Finished run to announce, if any */
+  result: { total: number; hits: number; rank: number } | null;
   hookLoadT: number;
   windKt: number;
   running: boolean;
   eStop: boolean;
   modeLabel: string;
-  labels: { dragHint: string; resetView: string };
+  labels: { dragHint: string; resetView: string; time: string; hits: string; landed: string };
 }
 
 // World frame (metres): x = forward, y = up, z = starboard. The crane
@@ -46,18 +59,13 @@ export interface CraneScene3DProps {
 const toWorld = (u: number, v: number, h = 0) => new THREE.Vector3(v, h, -u);
 const rad = (d: number) => (d * Math.PI) / 180;
 
-const CONT = { l: 6.0, h: CONTAINER_H_M, w: 2.5 }; // 20 ft container
-const planAt = (r: number, slewDeg: number) => {
-  const d = slewDir(slewDeg);
-  return { u: r * d.u, v: r * d.v };
-};
-const PICKUP_PLAN = planAt(PICKUP_R, PICKUP_SLEW);
-const LANDING_PLAN = planAt(LANDING_R, LANDING_SLEW);
+const CONT = { l: CONT_L, h: CONTAINER_H_M, w: CONT_B }; // 20 ft container
+const rectCentre = (r: PlanRect) => ({ u: (r.u0 + r.u1) / 2, v: (r.v0 + r.v1) / 2 });
 
 // Seen from above, from the ship's starboard quarter, looking across the deck
 // to the barge alongside.
-const TARGET = toWorld(7, -2, 2);
-const CAM_POS = TARGET.clone().add(new THREE.Vector3(-17, 44, 60));
+const TARGET = toWorld(9, -3, 1);
+const CAM_POS = TARGET.clone().add(new THREE.Vector3(-34, 41, 44));
 
 const COLORS = {
   sky: "#0a1322",
@@ -73,6 +81,9 @@ const COLORS = {
   steel: "#94a3b8",
   container: "#c2541a",
   containerEdge: "#7a2f0c",
+  deckCargo: "#2f6f8f",
+  deckCargoEdge: "#1b4257",
+  hit: "#ef4444",
   marking: "#38bdf8",
 };
 
@@ -116,29 +127,42 @@ const HydraulicCylinder = ({ groupRef }: { groupRef: MutableRefObject<THREE.Grou
   </group>
 );
 
-const Container = ({ position }: { position?: [number, number, number] }) => (
+const Container = ({ position, color = COLORS.container, edge = COLORS.containerEdge }: {
+  position?: [number, number, number];
+  color?: string;
+  edge?: string;
+}) => (
   <mesh position={position} castShadow receiveShadow>
     <boxGeometry args={[CONT.l, CONT.h, CONT.w]} />
-    <meshStandardMaterial color={COLORS.container} metalness={0.3} roughness={0.6} />
-    <Edges color={COLORS.containerEdge} />
+    <meshStandardMaterial color={color} metalness={0.3} roughness={0.6} />
+    <Edges color={edge} />
   </mesh>
 );
 
-/** Dashed-looking outline on a surface, marking where a container goes. */
-const SpotMarking = ({ u, v, h }: { u: number; v: number; h: number }) => {
-  const geom = useMemo(() => {
-    const hl = CONT.l / 2 + 0.6, hw = CONT.w / 2 + 0.6;
-    const pts = [[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw], [-hl, -hw]].map(([x, z]) => new THREE.Vector3(x, 0, z));
-    const g = new THREE.BufferGeometry().setFromPoints(pts);
-    return g;
-  }, []);
+/** A zone painted on a surface: dashed outline plus a faint fill that lights up green or amber. */
+const ZoneMarking = ({ rect, h, state = "none" }: { rect: PlanRect; h: number; state?: "none" | "partial" | "inside" }) => {
+  const len = rect.v1 - rect.v0, wid = rect.u1 - rect.u0;
   const line = useMemo(() => {
-    const l = new THREE.Line(geom, new THREE.LineDashedMaterial({ color: COLORS.marking, dashSize: 0.8, gapSize: 0.5, transparent: true, opacity: 0.85 }));
+    const hl = len / 2, hw = wid / 2;
+    const pts = [[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw], [-hl, -hw]].map(([x, z]) => new THREE.Vector3(x, 0, z));
+    const l = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(pts),
+      new THREE.LineDashedMaterial({ color: COLORS.marking, dashSize: 1, gapSize: 0.6, transparent: true, opacity: 0.9 }),
+    );
     l.computeLineDistances();
     return l;
-  }, [geom]);
-  const p = toWorld(u, v, h + 0.05);
-  return <primitive object={line} position={p} />;
+  }, [len, wid]);
+  const c = rectCentre(rect);
+  const fill = state === "inside" ? "#22c55e" : state === "partial" ? "#f59e0b" : COLORS.marking;
+  return (
+    <group position={toWorld(c.u, c.v, h + 0.04)}>
+      <primitive object={line} />
+      <mesh rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[len, wid]} />
+        <meshBasicMaterial color={fill} transparent opacity={state === "none" ? 0.07 : 0.28} depthWrite={false} />
+      </mesh>
+    </group>
+  );
 };
 
 const SceneLabel = ({ position, text }: { position: THREE.Vector3; text: string }) => (
@@ -150,7 +174,7 @@ const SceneLabel = ({ position, text }: { position: THREE.Vector3; text: string 
 );
 
 /** Own vessel, barge, sea — everything that does not move. */
-const Surroundings = () => {
+const Surroundings = ({ zoneState }: { zoneState: CraneScene3DProps["zoneState"] }) => {
   const hullGeom = useMemo(() => {
     // Outline in plan (v, u): square stern, parallel sides, pointed bow.
     const s = new THREE.Shape();
@@ -199,10 +223,20 @@ const Surroundings = () => {
         <meshStandardMaterial color="#0f2a44" emissive="#1d6fa5" emissiveIntensity={0.45} />
       </mesh>
 
-      {/* Deck cargo aft, outside the crane's reach — gives a sense of scale */}
-      <Container position={toWorld(-8, -33, CONT.h / 2).toArray()} />
-      <Container position={toWorld(-8, -33, CONT.h * 1.5).toArray()} />
-      <Container position={toWorld(-4.6, -33, CONT.h / 2).toArray()} />
+      {/* Containers already stowed on deck: the near pair is in the swing path */}
+      {DECK_CARGO.flatMap((c) =>
+        Array.from({ length: c.tiers }, (_, tier) => (
+          <Container
+            key={`${c.u}/${c.v}/${tier}`}
+            position={toWorld(c.u, c.v, CONT.h * (tier + 0.5)).toArray()}
+            color={COLORS.deckCargo}
+            edge={COLORS.deckCargoEdge}
+          />
+        )),
+      )}
+
+      <ZoneMarking rect={PICKUP_ZONE} h={0} />
+      <ZoneMarking rect={LANDING_ZONE} h={BARGE_DECK_Z} state={zoneState} />
 
       {/* Barge alongside */}
       <mesh position={[(b.v0 + b.v1) / 2, (BARGE_DECK_Z + WATER_Z - 2) / 2, -(b.u0 + b.u1) / 2]} castShadow receiveShadow>
@@ -216,10 +250,8 @@ const Surroundings = () => {
         <Edges color="#5b4d44" />
       </mesh>
 
-      <SpotMarking u={PICKUP_PLAN.u} v={PICKUP_PLAN.v} h={0} />
-      <SpotMarking u={LANDING_PLAN.u} v={LANDING_PLAN.v} h={BARGE_DECK_Z} />
-      <SceneLabel position={toWorld(PICKUP_PLAN.u, PICKUP_PLAN.v - 6, 0.2)} text="PICKUP" />
-      <SceneLabel position={toWorld(LANDING_PLAN.u, LANDING_PLAN.v - 6.5, BARGE_DECK_Z + 0.2)} text="LANDING" />
+      <SceneLabel position={toWorld(rectCentre(PICKUP_ZONE).u, PICKUP_ZONE.v0 - 1.5, 0.2)} text="PICKUP" />
+      <SceneLabel position={toWorld(rectCentre(LANDING_ZONE).u, LANDING_ZONE.v0 - 1.8, BARGE_DECK_Z + 0.2)} text="LANDING" />
     </group>
   );
 };
@@ -231,11 +263,14 @@ const POSE_KEYS: (keyof Pose)[] = ["slewDeg", "mainDeg", "jibFoldDeg", "wireM", 
  * The crane itself. The simulation updates at 10 Hz; here every frame eases
  * towards the latest pose so the motion looks continuous.
  */
-const Crane = ({ poseRef, cargoState, hookLoadT, eStop }: {
+const Crane = ({ poseRef, cargoState, cargoAt, hookLoadT, eStop, hitFlash }: {
   poseRef: MutableRefObject<Pose>;
   cargoState: CraneScene3DProps["cargoState"];
+  /** Resting container: plan centre and bottom height */
+  cargoAt: { u: number; v: number; z: number };
   hookLoadT: number;
   eStop: boolean;
+  hitFlash: boolean;
 }) => {
   const shown = useRef<Pose | null>(null);
   const slewRef = useRef<THREE.Group>(null);
@@ -373,7 +408,11 @@ const Crane = ({ poseRef, cargoState, hookLoadT, eStop }: {
         </mesh>
         {carried && (
           <>
-            <Container position={[0, -CONT.h / 2, 0]} />
+            <Container
+              position={[0, -CONT.h / 2, 0]}
+              color={hitFlash ? COLORS.hit : COLORS.container}
+              edge={hitFlash ? "#fecaca" : COLORS.containerEdge}
+            />
             {[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sz]) => (
               <Sling key={`${sx}${sz}`} to={[sx * (CONT.l / 2 - 0.2), 0, sz * (CONT.w / 2 - 0.15)]} />
             ))}
@@ -388,12 +427,9 @@ const Crane = ({ poseRef, cargoState, hookLoadT, eStop }: {
         )}
       </group>
 
-      {/* Containers resting on the deck or the barge */}
-      {cargoState === "deck" && (
-        <Container position={toWorld(PICKUP_PLAN.u, PICKUP_PLAN.v, CONT.h / 2).toArray()} />
-      )}
-      {cargoState === "landed" && (
-        <Container position={toWorld(LANDING_PLAN.u, LANDING_PLAN.v, BARGE_DECK_Z + CONT.h / 2).toArray()} />
+      {/* The container where it was set down — no snapping */}
+      {cargoState !== "carried" && (
+        <Container position={toWorld(cargoAt.u, cargoAt.v, cargoAt.z + CONT.h / 2).toArray()} />
       )}
     </group>
   );
@@ -428,7 +464,10 @@ const CameraReset = ({ resetKey, controlsRef }: {
 };
 
 const CraneScene3D = (props: CraneScene3DProps) => {
-  const { cargoState, hookLoadT, eStop, running, modeLabel, labels, slewDeg, windKt } = props;
+  const {
+    cargoState, cargoU, cargoV, cargoZ, hitFlash, zoneState, run, result,
+    hookLoadT, eStop, running, modeLabel, labels, slewDeg, windKt,
+  } = props;
   const poseRef = useRef<Pose>(props);
   poseRef.current = props;
   const controlsRef = useRef<ElementRef<typeof OrbitControls> | null>(null);
@@ -478,8 +517,15 @@ const CraneScene3D = (props: CraneScene3DProps) => {
           shadow-camera-far={160}
           shadow-bias={-0.0005}
         />
-        <Surroundings />
-        <Crane poseRef={poseRef} cargoState={cargoState} hookLoadT={hookLoadT} eStop={eStop} />
+        <Surroundings zoneState={cargoState === "carried" ? zoneState : "none"} />
+        <Crane
+          poseRef={poseRef}
+          cargoState={cargoState}
+          cargoAt={{ u: cargoU, v: cargoV, z: cargoZ }}
+          hookLoadT={hookLoadT}
+          eStop={eStop}
+          hitFlash={hitFlash}
+        />
         {canOrbit && (
           <OrbitControls
             ref={controlsRef}
@@ -508,6 +554,25 @@ const CraneScene3D = (props: CraneScene3DProps) => {
           </div>
         )}
       </div>
+      {/* Challenge clock and result */}
+      {run.active && (
+        <div className="pointer-events-none absolute left-1/2 top-2 -translate-x-1/2 rounded border border-amber-400/50 bg-background/75 px-3 py-1 font-mono text-xs sm:text-sm">
+          <span className="text-muted-foreground">{labels.time} </span>
+          <span className="tabular-nums text-amber-300">{run.elapsed.toFixed(1)} s</span>
+          <span className={`ml-3 ${run.hits > 0 ? "text-red-400" : "text-muted-foreground"}`}>
+            {labels.hits} <span className="tabular-nums">{run.hits}</span>
+          </span>
+        </div>
+      )}
+      {result && (
+        <div className="pointer-events-none absolute left-1/2 top-2 -translate-x-1/2 rounded-lg border border-emerald-400/60 bg-background/85 px-5 py-3 text-center font-mono shadow-lg">
+          <div className="text-[10px] uppercase tracking-[0.25em] text-emerald-300">{labels.landed}</div>
+          <div className="text-2xl font-semibold tabular-nums text-foreground">{result.total.toFixed(1)} s</div>
+          {result.rank > 0 && <div className="text-xs text-amber-300">#{result.rank}</div>}
+        </div>
+      )}
+      {hitFlash && <div className="pointer-events-none absolute inset-0 rounded ring-4 ring-inset ring-red-500/60" />}
+
       {canOrbit && (
         <>
           <div className="pointer-events-none absolute bottom-2 left-2 font-mono text-[10px] text-muted-foreground/80">

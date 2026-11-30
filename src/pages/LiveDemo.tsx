@@ -4,7 +4,10 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import Navbar from "@/components/Navbar";
 import HMIPanel from "@/components/hmi/HMIPanel";
 import StatusIndicator from "@/components/hmi/StatusIndicator";
-import CraneScene from "@/components/live-demo/CraneScene";
+import CraneChallenge from "@/components/live-demo/CraneChallenge";
+import {
+  addToBoard, clearBoard, loadBoard, loadName, saveName, PENALTY_S, type LeaderboardEntry,
+} from "@/components/live-demo/craneLeaderboard";
 import { lazyWithReload } from "@/lib/lazyWithReload";
 import CraneSequencePanel, { CraneMode, SequenceStep } from "@/components/live-demo/CraneSequencePanel";
 import CraneTelemetry from "@/components/live-demo/CraneTelemetry";
@@ -14,10 +17,12 @@ import CraneExplainer from "@/components/live-demo/CraneExplainer";
 import CranePlcView from "@/components/live-demo/CranePlcView";
 import DemoPagerNav from "@/components/DemoPagerNav";
 import {
-  craneFk, craneIk, swlAt, inSector, surfaceAt,
+  craneFk, craneIk, swlAt, slewDir, polarOf, surfacePlan, restingOn, loadHits,
+  footprintAt, rectContains, rectsOverlap, pointIn,
   SLEW_MIN, SLEW_MAX, MAIN_MIN, MAIN_MAX, JIB_MIN, JIB_MAX, WIRE_MIN, WIRE_MAX,
   CONTAINER_T, CONTAINER_H_M, SWL_RATED_T,
-  PICKUP_SLEW, LANDING_SLEW, PICKUP_R, LANDING_R, BARGE_DECK_Z,
+  PICKUP_SLEW, LANDING_SLEW, LANDING_R, BARGE_DECK_Z, WATER_Z,
+  PICKUP_SPOT, LANDING_SPOT, PICKUP_ZONE, LANDING_ZONE,
 } from "@/components/live-demo/craneModel";
 
 // --- Sim constants ---
@@ -61,7 +66,7 @@ const MOMENT_RESET = 0.95;
 // limits via craneIk (main ≤ 80°, fold ≤ 150°).
 const HOVER_Z = 5.4;     // hook hover above deck container
 const TRANSIT_Z = 7.5;   // hook height while slewing
-const PICKUP_TIP = { r: PICKUP_R, z: 10.5 };
+const PICKUP_TIP_Z = 10.5;
 const LANDING_TIP = { r: LANDING_R, z: 12.5 };
 const LAND_HOOK_Z = BARGE_DECK_Z + CONTAINER_H_M; // hook when container sits on barge
 
@@ -72,18 +77,72 @@ const INIT = { slew: PICKUP_SLEW, main: 79, jib: 136, wire: 5 };
 const TIP0 = craneFk(INIT.main, INIT.jib).tx;
 
 type ShaperSample = { slew: number; main: number; jib: number };
+type CargoState = "deck" | "carried" | "landed";
 
-/**
- * Lowest hook height allowed at outreach `r`: the hook (or the carried container)
- * rests on whatever lies under the boom in this slew direction — own deck, barge or sea.
- */
-const hookFloor = (r: number, slew: number, cargo: "deck" | "carried" | "landed"): number => {
-  const surface = surfaceAt(r, slew);
-  if (cargo === "carried") return surface + CONTAINER_H_M;
-  // Empty hook: stops on top of a container sitting under it.
-  if (cargo === "deck" && inSector(slew, PICKUP_SLEW) && Math.abs(r - PICKUP_R) < 1.5) return CONTAINER_H_M;
-  if (cargo === "landed" && inSector(slew, LANDING_SLEW) && Math.abs(r - LANDING_R) < 1.5) return BARGE_DECK_Z + CONTAINER_H_M;
-  return surface + 0.3;
+// Hooking on and setting down
+const ATTACH_TOL_M = 1.8;  // hook within this distance of the container's top centre
+const ATTACH_TOL_Z = 0.5;
+const REST_TOL_Z = 0.35;   // container bottom this close to the surface counts as resting
+const CONTACT_GAP_S = 1.0; // a new hit is counted after this long without contact
+
+/** A fresh container somewhere in the pickup zone. */
+const randomSpawn = () => ({
+  u: PICKUP_SPOT.u + (Math.random() - 0.5) * 1.6,
+  v: PICKUP_SPOT.v + (Math.random() - 0.5) * 3,
+});
+
+const makeSimState = () => ({
+  slew: INIT.slew, slewV: 0,
+  main: INIT.main, mainV: 0,
+  jib: INIT.jib, jibV: 0,
+  wire: INIT.wire, wireV: 0,
+  smSlew: INIT.slew, smMain: INIT.main, smJib: INIT.jib, smWire: INIT.wire,
+  // Rate-limited reference trajectory fed to the input shaper (anti-sway / auto)
+  refSlew: INIT.slew, refSlewV: 0, refMain: INIT.main, refMainV: 0, refJib: INIT.jib, refJibV: 0,
+  hist: [] as ShaperSample[],
+  shaperHalf: 2.2, shaperK: 0.3,
+  momTrip: false,
+  // Pendulum in two planes: in/out along the boom and sideways (slew).
+  swayRad: 0, swayVel: 0, swaySideRad: 0, swaySideVel: 0,
+  prevTipX: TIP0, prevTipVel: 0,
+  hookLoadT: 0,
+  // The container: where it rests (bottom height) when it is not on the hook.
+  cargoState: "deck" as CargoState,
+  cargoU: PICKUP_SPOT.u, cargoV: PICKUP_SPOT.v, cargoZ: 0,
+  nextU: PICKUP_SPOT.u, nextV: PICKUP_SPOT.v,
+  connectT: 0,
+  windKt: 18, windPhase: 0,
+  hydraulicBar: 195, motorTorque: 0,
+  autoStep: 0, autoCycleCount: 0, stepEntryDist: 1,
+  waterPhase: 0,
+  // Challenge: sim clock, collisions and the run in progress
+  simT: 0, contactT: -99, impactT: -99, splashContactT: -99, splashT: -99,
+  run: { active: false, t0: 0, hits: 0, assisted: false },
+});
+type SimState = ReturnType<typeof makeSimState>;
+
+/** Where the hook is (plan + height) and what it can do from there. */
+const hookStatus = (s: SimState) => {
+  const fk = craneFk(s.main, s.jib);
+  const d = slewDir(s.slew);
+  const radial = fk.tx + s.wire * Math.sin(s.swayRad);
+  const side = s.wire * Math.sin(s.swaySideRad);
+  const u = radial * d.u - side * d.v;
+  const v = radial * d.v + side * d.u;
+  const z = fk.tz - s.wire * Math.cos(s.swayRad) * Math.cos(s.swaySideRad);
+  const carried = s.cargoState === "carried";
+  const rest = restingOn(u, v);
+  const resting = carried && z - (rest.floor + CONTAINER_H_M) < REST_TOL_Z;
+  const fp = footprintAt(u, v);
+  return {
+    u, v, z, rest, resting,
+    canRelease: resting && rest.supported,
+    inZone: carried && rest.supported && rest.onBarge && rectContains(LANDING_ZONE, fp),
+    overZone: carried && rectsOverlap(LANDING_ZONE, fp),
+    canAttach: !carried
+      && Math.hypot(u - s.cargoU, v - s.cargoV) < ATTACH_TOL_M
+      && Math.abs(z - (s.cargoZ + CONTAINER_H_M)) < ATTACH_TOL_Z,
+  };
 };
 
 // How strongly sheave acceleration drags the load (in/out along the boom and
@@ -136,28 +195,7 @@ const STEP_IDS = ["position", "lower", "connect", "hoist", "slewBarge", "land", 
 const LiveDemo = () => {
   const { t } = useLanguage();
 
-  const stateRef = useRef({
-    slew: INIT.slew, slewV: 0,
-    main: INIT.main, mainV: 0,
-    jib: INIT.jib, jibV: 0,
-    wire: INIT.wire, wireV: 0,
-    smSlew: INIT.slew, smMain: INIT.main, smJib: INIT.jib, smWire: INIT.wire,
-    // Rate-limited reference trajectory fed to the input shaper (anti-sway / auto)
-    refSlew: INIT.slew, refSlewV: 0, refMain: INIT.main, refMainV: 0, refJib: INIT.jib, refJibV: 0,
-    hist: [] as ShaperSample[],
-    shaperHalf: 2.2, shaperK: 0.3,
-    momTrip: false,
-    // Pendulum in two planes: in/out along the boom (side view) and sideways (slew).
-    swayRad: 0, swayVel: 0, swaySideRad: 0, swaySideVel: 0,
-    prevTipX: TIP0, prevTipVel: 0,
-    hookLoadT: 0,
-    cargoState: "deck" as "deck" | "carried" | "landed",
-    connectT: 0,
-    windKt: 18, windPhase: 0,
-    hydraulicBar: 195, motorTorque: 0,
-    autoStep: 0, autoCycleCount: 0, stepEntryDist: 1,
-    waterPhase: 0,
-  });
+  const stateRef = useRef<SimState>(makeSimState());
 
   const [webgl] = useState(hasWebGL);
   const [mode, setMode] = useState<CraneMode>("auto");
@@ -174,7 +212,11 @@ const LiveDemo = () => {
   const [render, setRender] = useState(() => ({
     slew: INIT.slew, main: INIT.main, jib: INIT.jib, wire: INIT.wire,
     swayDeg: 0, swaySideDeg: 0, deflectDeg: 0, hookLoadT: 0,
-    cargoState: "deck" as "deck" | "carried" | "landed",
+    cargoState: "deck" as CargoState,
+    cargoU: PICKUP_SPOT.u, cargoV: PICKUP_SPOT.v, cargoZ: 0,
+    hookU: 0, hookV: 0,
+    canAttach: false, canRelease: false, resting: false, inZone: false, overZone: false,
+    runActive: false, runElapsed: 0, runHits: 0, impactAge: 99, splashAge: 99,
     windKt: 18, hydraulicBar: 195,
     outreach: 0, hookZ: 0, swl: SWL_RATED_T,
     autoStep: 0, stepProgress: 0, cycles: 0, waterPhase: 0,
@@ -216,21 +258,24 @@ const LiveDemo = () => {
       if (mode === "auto" && moveAllowed) {
         // Condition-based sequence — each step drives targets and completes
         // on measured position, not on a timer.
-        const ikPickup = craneIk(PICKUP_TIP.r, PICKUP_TIP.z);
+        // Pick the container up wherever it stands; set it down in the middle of the landing zone.
+        const pick = polarOf(s.cargoU, s.cargoV);
+        const ikPickup = craneIk(pick.r, PICKUP_TIP_Z);
         const ikLanding = craneIk(LANDING_TIP.r, LANDING_TIP.z);
+        const pickTop = s.cargoZ + CONTAINER_H_M;
         switch (s.autoStep) {
           case 0: { // position over pickup
-            rawSlew = PICKUP_SLEW; rawMain = ikPickup.mainDeg; rawJib = ikPickup.jibFoldDeg;
-            rawWire = clamp(fkNow.tz - HOVER_Z, WIRE_MIN, WIRE_MAX);
-            const dist = Math.abs(s.slew - PICKUP_SLEW) / 9 + Math.abs(fkNow.tx - PICKUP_R) + Math.abs(hookZNow - HOVER_Z) / 2;
+            rawSlew = pick.slew; rawMain = ikPickup.mainDeg; rawJib = ikPickup.jibFoldDeg;
+            rawWire = clamp(fkNow.tz - (pickTop + HOVER_Z - CONTAINER_H_M), WIRE_MIN, WIRE_MAX);
+            const dist = Math.abs(s.slew - pick.slew) / 9 + Math.abs(fkNow.tx - pick.r) + Math.abs(hookZNow - (pickTop + HOVER_Z - CONTAINER_H_M)) / 2;
             if (dist < 0.45) { s.autoStep = 1; s.stepEntryDist = 1; }
             else if (s.stepEntryDist === 1) s.stepEntryDist = Math.max(1, dist);
             break;
           }
           case 1: { // lower onto container
-            rawSlew = PICKUP_SLEW; rawMain = ikPickup.mainDeg; rawJib = ikPickup.jibFoldDeg;
-            rawWire = clamp(fkNow.tz - CONTAINER_H_M, WIRE_MIN, WIRE_MAX);
-            if (hookZNow <= CONTAINER_H_M + 0.08) { s.autoStep = 2; s.connectT = 0; }
+            rawSlew = pick.slew; rawMain = ikPickup.mainDeg; rawJib = ikPickup.jibFoldDeg;
+            rawWire = clamp(fkNow.tz - pickTop, WIRE_MIN, WIRE_MAX);
+            if (hookZNow <= pickTop + 0.08) { s.autoStep = 2; s.connectT = 0; }
             break;
           }
           case 2: { // connect — twist-locks + load transfer
@@ -240,7 +285,7 @@ const LiveDemo = () => {
             break;
           }
           case 3: { // hoist clear
-            rawSlew = PICKUP_SLEW; rawMain = ikPickup.mainDeg; rawJib = ikPickup.jibFoldDeg;
+            rawSlew = pick.slew; rawMain = ikPickup.mainDeg; rawJib = ikPickup.jibFoldDeg;
             rawWire = clamp(fkNow.tz - TRANSIT_Z, WIRE_MIN, WIRE_MAX);
             if (hookZNow >= TRANSIT_Z - 0.3) s.autoStep = 4;
             break;
@@ -254,7 +299,13 @@ const LiveDemo = () => {
           case 5: { // lower to barge deck
             rawSlew = LANDING_SLEW; rawMain = ikLanding.mainDeg; rawJib = ikLanding.jibFoldDeg;
             rawWire = clamp(fkNow.tz - LAND_HOOK_Z, WIRE_MIN, WIRE_MAX);
-            if (hookZNow <= LAND_HOOK_Z + 0.08) { s.cargoState = "landed"; s.autoStep = 6; s.connectT = 0; }
+            if (hookZNow <= LAND_HOOK_Z + 0.08) {
+              // Set down where it actually hangs, and pick where the next one will appear.
+              const h = hookStatus(s);
+              s.cargoU = h.u; s.cargoV = h.v; s.cargoZ = BARGE_DECK_Z;
+              s.cargoState = "landed"; s.autoStep = 6; s.connectT = 0;
+              const next = randomSpawn(); s.nextU = next.u; s.nextV = next.v;
+            }
             break;
           }
           case 6: { // release + return empty
@@ -262,15 +313,18 @@ const LiveDemo = () => {
             if (s.connectT < 1.0) {
               rawSlew = s.slew; rawMain = s.main; rawJib = s.jib; rawWire = s.wire;
             } else {
+              const next = polarOf(s.nextU, s.nextV);
+              const ikNext = craneIk(next.r, PICKUP_TIP_Z);
               const clear = hookZNow >= TRANSIT_Z - 2.5;
               rawWire = clamp(fkNow.tz - TRANSIT_Z, WIRE_MIN, WIRE_MAX);
-              rawSlew = clear ? PICKUP_SLEW : s.slew;
-              rawMain = clear ? ikPickup.mainDeg : s.main;
-              rawJib = clear ? ikPickup.jibFoldDeg : s.jib;
-              if (Math.abs(s.slew - PICKUP_SLEW) < 2 && hookZNow > HOVER_Z - 0.6) {
+              rawSlew = clear ? next.slew : s.slew;
+              rawMain = clear ? ikNext.mainDeg : s.main;
+              rawJib = clear ? ikNext.jibFoldDeg : s.jib;
+              if (Math.abs(s.slew - next.slew) < 2 && hookZNow > HOVER_Z - 0.6) {
                 s.autoStep = 0;
                 s.autoCycleCount += 1;
-                s.cargoState = "deck"; // next container staged on deck
+                // next container staged on deck
+                s.cargoState = "deck"; s.cargoU = s.nextU; s.cargoV = s.nextV; s.cargoZ = 0;
               }
             }
             break;
@@ -303,8 +357,23 @@ const LiveDemo = () => {
       if (s.momTrip && craneFk(tMain, tJib).tx > craneFk(refMain, refJib).tx + 0.01) {
         tMain = refMain; tJib = refJib;
       }
-      const floorZ = hookFloor(fkNow.tx, s.slew, s.cargoState);
+      const dNow = slewDir(s.slew);
+      const tipU = fkNow.tx * dNow.u, tipV = fkNow.tx * dNow.v;
+      let floorZ: number;
+      if (s.cargoState === "carried") {
+        floorZ = restingOn(tipU, tipV).floor + CONTAINER_H_M;
+      } else {
+        // Empty hook: stops on the container's top if it is under the hook.
+        floorZ = surfacePlan(tipU, tipV) + 0.3;
+        if (pointIn(tipU, tipV, footprintAt(s.cargoU, s.cargoV))) floorZ = Math.max(floorZ, s.cargoZ + CONTAINER_H_M);
+      }
       tWire = Math.min(tWire, Math.max(WIRE_MIN, fkNow.tz - floorZ));
+
+      // Everything that moves this tick, so a collision can put it back.
+      const before = {
+        slew: s.slew, main: s.main, jib: s.jib, wire: s.wire,
+        swayRad: s.swayRad, swaySideRad: s.swaySideRad, prevTipX: s.prevTipX,
+      };
 
       // 4. Accel-limited axis motion.
       //    Manual: the axes follow the operator directly.
@@ -363,7 +432,7 @@ const LiveDemo = () => {
       //    In/out: forced by the jib tip accelerating along the boom (luff + knuckle).
       //    Sideways: forced by the tip accelerating round the slew circle.
       //    Wind blows outboard; how it splits between the two depends on where the boom points.
-      const fk = craneFk(s.main, s.jib);
+      let fk = craneFk(s.main, s.jib);
       const tipVel = (fk.tx - s.prevTipX) / dt;
       const tipAcc = (tipVel - s.prevTipVel) / dt;
       s.prevTipX = fk.tx;
@@ -383,6 +452,36 @@ const LiveDemo = () => {
       const maxSway = rad(25);
       if (Math.abs(s.swayRad) > maxSway) { s.swayRad = Math.sign(s.swayRad) * maxSway; s.swayVel = 0; }
       if (Math.abs(s.swaySideRad) > maxSway) { s.swaySideRad = Math.sign(s.swaySideRad) * maxSway; s.swaySideVel = 0; }
+
+      // 5b. Load collisions. If the container would run into the ship's side, the barge,
+      //     deck cargo or the crane itself, everything goes back to where it was at the
+      //     start of the tick and stops dead — the load is stuck until the operator backs off.
+      s.simT += dt;
+      if (s.cargoState === "carried") {
+        const h = hookStatus(s);
+        const bottom = h.z - CONTAINER_H_M;
+        if (loadHits(h.u, h.v, bottom)) {
+          Object.assign(s, before);
+          s.slewV = 0; s.mainV = 0; s.jibV = 0; s.wireV = 0;
+          s.swayVel = 0; s.swaySideVel = 0; s.prevTipVel = 0;
+          s.refSlew = s.slew; s.refSlewV = 0; s.refMain = s.main; s.refMainV = 0; s.refJib = s.jib; s.refJibV = 0;
+          s.hist = [];
+          fk = craneFk(s.main, s.jib);
+          if (s.simT - s.contactT > CONTACT_GAP_S) {
+            s.impactT = s.simT;
+            if (s.run.active) s.run.hits += 1;
+          }
+          s.contactT = s.simT;
+        } else if (bottom <= WATER_Z + 0.05 && h.rest.floor === WATER_Z) {
+          // Dipped in the sea
+          if (s.simT - s.splashContactT > CONTACT_GAP_S) {
+            s.splashT = s.simT;
+            if (s.run.active) s.run.hits += 1;
+          }
+          s.splashContactT = s.simT;
+        }
+      }
+      if (s.run.active && mode === "semi") s.run.assisted = true;
 
       // 6. Hook load: ramps during connect/release, dynamic factor while carried
       if (s.cargoState === "carried") {
@@ -416,9 +515,11 @@ const LiveDemo = () => {
         else {
           // distance-based estimate toward the step's done condition
           const hookZ = fk.tz - s.wire;
+          const pick = polarOf(s.cargoU, s.cargoV);
+          const top = s.cargoZ + CONTAINER_H_M;
           const targets: Record<number, number> = {
-            0: Math.abs(s.slew - PICKUP_SLEW) / 9 + Math.abs(fk.tx - PICKUP_R) + Math.abs(hookZ - HOVER_Z) / 2,
-            1: Math.abs(hookZ - CONTAINER_H_M),
+            0: Math.abs(s.slew - pick.slew) / 9 + Math.abs(fk.tx - pick.r) + Math.abs(hookZ - (top + HOVER_Z - CONTAINER_H_M)) / 2,
+            1: Math.abs(hookZ - top),
             3: Math.abs(hookZ - TRANSIT_Z),
             4: Math.abs(s.slew - LANDING_SLEW) / 9 + Math.abs(fk.tx - LANDING_R),
             5: Math.abs(hookZ - LAND_HOOK_Z),
@@ -435,11 +536,18 @@ const LiveDemo = () => {
       // 10. Mirror to render state
       const swayDeg = (s.swayRad * 180) / Math.PI;
       const swaySideDeg = (s.swaySideRad * 180) / Math.PI;
-      const hookZ = fk.tz - s.wire * Math.cos(s.swayRad) * Math.cos(s.swaySideRad);
+      const hs = hookStatus(s);
+      const hookZ = hs.z;
       setRender({
         slew: s.slew, main: s.main, jib: s.jib, wire: s.wire,
         swayDeg, swaySideDeg, deflectDeg, hookLoadT: s.hookLoadT,
         cargoState: s.cargoState,
+        cargoU: s.cargoU, cargoV: s.cargoV, cargoZ: s.cargoZ,
+        hookU: hs.u, hookV: hs.v,
+        canAttach: hs.canAttach, canRelease: hs.canRelease, resting: hs.resting,
+        inZone: hs.inZone, overZone: hs.overZone,
+        runActive: s.run.active, runElapsed: s.run.active ? s.simT - s.run.t0 : 0, runHits: s.run.hits,
+        impactAge: s.simT - s.impactT, splashAge: s.simT - s.splashT,
         windKt: s.windKt, hydraulicBar: s.hydraulicBar,
         outreach: fk.tx, hookZ, swl: swlAt(fk.tx),
         autoStep: s.autoStep, stepProgress, cycles: s.autoCycleCount,
@@ -466,11 +574,18 @@ const LiveDemo = () => {
     return () => clearInterval(interval);
   }, [mode, running, eStop]);
 
-  // When entering auto, restart the sequence cleanly from wherever we are.
+  // When entering auto, restart the sequence cleanly from wherever we are. A run on the
+  // clock ends here; a container already on the barge is done, so a new one is staged.
   useEffect(() => {
     if (mode === "auto") {
-      stateRef.current.autoStep = stateRef.current.cargoState === "carried" ? 4 : 0;
-      stateRef.current.stepEntryDist = 1;
+      const s = stateRef.current;
+      s.run.active = false;
+      if (s.cargoState === "landed") {
+        const next = randomSpawn();
+        s.cargoState = "deck"; s.cargoU = next.u; s.cargoV = next.v; s.cargoZ = 0;
+      }
+      s.autoStep = s.cargoState === "carried" ? 4 : 0;
+      s.stepEntryDist = 1;
     }
   }, [mode]);
 
@@ -501,11 +616,14 @@ const LiveDemo = () => {
     if (render.cargoState === "carried" && render.hookZ < 1.5 && swayTotal > 6) {
       push("warning", "COL-001", t("liveDemo.alarm.collisionRisk"));
     }
+    if (render.impactAge < 3) push("critical", "COL-002", t("liveDemo.alarm.loadImpact"));
+    if (render.splashAge < 3) push("warning", "COL-003", t("liveDemo.alarm.loadSplash"));
 
     Object.keys(start).forEach((k) => { if (!seen.has(k)) delete start[k]; });
     const sevRank = { critical: 0, warning: 1, info: 2 };
     return result.sort((a, b) => sevRank[a.severity] - sevRank[b.severity]);
-  }, [render.windKt, swayTotal, render.hydraulicBar, render.cargoState, render.hookZ, momentUtil, eStop, t]);
+  }, [render.windKt, swayTotal, render.hydraulicBar, render.cargoState, render.hookZ,
+    render.impactAge, render.splashAge, momentUtil, eStop, t]);
 
   // --- Handlers ---
   // Bumpless transfer: a mode change never moves the crane by itself. The manual
@@ -522,9 +640,17 @@ const LiveDemo = () => {
 
   const handleStart = () => { if (!eStop) setRunning(true); };
   const handleStop = () => setRunning(false);
+  // Challenge: local leaderboard and the result of the last run
+  const [board, setBoard] = useState<LeaderboardEntry[]>(loadBoard);
+  const [playerName, setPlayerName] = useState(loadName);
+  const [lastResult, setLastResult] = useState<(LeaderboardEntry & { rank: number }) | null>(null);
+  const handleNameChange = (name: string) => { setPlayerName(name); saveName(name); };
+  const handleClearBoard = () => { clearBoard(); setBoard([]); };
+
   const handleReset = useCallback(() => {
     setRunning(false);
     setEStop(false);
+    setLastResult(null);
     const s = stateRef.current;
     s.slew = INIT.slew; s.slewV = 0;
     s.main = INIT.main; s.mainV = 0;
@@ -536,10 +662,20 @@ const LiveDemo = () => {
     s.prevTipX = TIP0; s.prevTipVel = 0;
     s.swayRad = 0; s.swayVel = 0; s.swaySideRad = 0; s.swaySideVel = 0;
     s.hookLoadT = 0;
-    s.cargoState = "deck";
+    const spawn = randomSpawn();
+    s.cargoState = "deck"; s.cargoU = spawn.u; s.cargoV = spawn.v; s.cargoZ = 0;
+    s.run = { active: false, t0: 0, hits: 0, assisted: false };
+    s.contactT = -99; s.impactT = -99; s.splashContactT = -99; s.splashT = -99;
     s.autoStep = 0; s.autoCycleCount = 0; s.stepEntryDist = 1;
     setCmdSlew(INIT.slew); setCmdMain(INIT.main); setCmdJib(INIT.jib); setCmdWire(INIT.wire);
+    cmdRef.current = { ...INIT };
   }, []);
+  /** New round: crane back to the start pose, a fresh container, and go (in manual if auto was on). */
+  const handleNewRound = () => {
+    handleReset();
+    if (mode === "auto") handleModeChange("manual");
+    setRunning(true);
+  };
   const handleEStop = () => {
     setEStop((prev) => {
       const next = !prev;
@@ -548,39 +684,54 @@ const LiveDemo = () => {
     });
   };
 
-  // Manual hook attach/release — position-checked like a real load-handling system
-  const fkRender = craneFk(render.main, render.jib);
-  const hookXm = fkRender.tx + render.wire * Math.sin(rad(render.swayDeg));
-  const atPickup = inSector(render.slew, PICKUP_SLEW);
-  const atLanding = inSector(render.slew, LANDING_SLEW);
-  const nearDeckCont = atPickup && Math.abs(hookXm - PICKUP_R) < 1.2 && Math.abs(render.hookZ - CONTAINER_H_M) < 0.45;
-  const nearBargeCont = atLanding && Math.abs(hookXm - LANDING_R) < 1.2 && Math.abs(render.hookZ - LAND_HOOK_Z) < 0.45;
-  const canSetDeck = atPickup && Math.abs(hookXm - PICKUP_R) < 1.6 && Math.abs(render.hookZ - CONTAINER_H_M) < 0.35;
-  const canSetBarge = atLanding && Math.abs(hookXm - LANDING_R) < 1.6 && Math.abs(render.hookZ - LAND_HOOK_Z) < 0.35;
-
+  // Manual hook on / set down — position-checked like a real load-handling system.
+  // The container stays exactly where it is set down; nothing snaps into place.
   const hookCarrying = render.cargoState === "carried";
-  const hookActionEnabled =
-    !eStop && mode !== "auto" &&
-    (hookCarrying ? canSetDeck || canSetBarge
-      : render.cargoState === "deck" ? nearDeckCont : nearBargeCont);
+  const hookActionEnabled = !eStop && mode !== "auto" && (hookCarrying ? render.canRelease : render.canAttach);
 
   const handleHookAction = () => {
-    if (!hookActionEnabled) return;
     const s = stateRef.current;
+    if (eStop || mode === "auto") return;
+    const h = hookStatus(s);
     if (s.cargoState === "carried") {
-      s.cargoState = canSetBarge ? "landed" : "deck";
+      if (!h.canRelease) return;
+      s.cargoU = h.u; s.cargoV = h.v; s.cargoZ = h.rest.floor;
+      s.cargoState = h.rest.onBarge ? "landed" : "deck";
+      if (s.run.active && h.inZone) {
+        // Run complete: on the barge, wholly inside the landing zone.
+        const time = s.simT - s.run.t0;
+        const entry: LeaderboardEntry = {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          name: playerName.trim() || t("liveDemo.game.anonymous"),
+          time, hits: s.run.hits, total: time + s.run.hits * PENALTY_S,
+          mode: s.run.assisted ? "semi" : "manual",
+          offset: Math.hypot(h.u - LANDING_SPOT.u, h.v - LANDING_SPOT.v),
+          date: Date.now(),
+        };
+        s.run.active = false;
+        const { board: next, rank } = addToBoard(entry);
+        setBoard(next);
+        setLastResult({ ...entry, rank });
+      }
     } else {
+      if (!h.canAttach) return;
+      // The clock starts when a container is hooked on from the ship's deck.
+      if (!s.run.active && s.cargoState === "deck") {
+        s.run = { active: true, t0: s.simT, hits: 0, assisted: mode === "semi" };
+        setLastResult(null);
+      }
       s.cargoState = "carried";
     }
   };
 
   const hookHint = hookCarrying
-    ? canSetDeck || canSetBarge
-      ? t("liveDemo.controls.hookHintReleaseReady")
-      : t("liveDemo.controls.hookHintSetDown")
-    : render.cargoState === "deck"
-    ? nearDeckCont ? t("liveDemo.controls.hookHintAttachReady") : t("liveDemo.controls.hookHintToPickup")
-    : nearBargeCont ? t("liveDemo.controls.hookHintAttachReady") : t("liveDemo.controls.hookHintToLanding");
+    ? render.canRelease
+      ? render.inZone ? t("liveDemo.controls.hookHintReleaseInZone") : t("liveDemo.controls.hookHintReleaseReady")
+      : render.resting ? t("liveDemo.controls.hookHintUnsupported") : t("liveDemo.controls.hookHintSetDown")
+    : render.canAttach ? t("liveDemo.controls.hookHintAttachReady") : t("liveDemo.controls.hookHintToPickup");
+
+  const hookZone = pointIn(render.hookU, render.hookV, PICKUP_ZONE) ? "pickup"
+    : pointIn(render.hookU, render.hookV, LANDING_ZONE) ? "landing" : null;
 
   // --- Derived UI ---
   const status = eStop ? "warning" : running ? "operational" : "offline";
@@ -666,7 +817,7 @@ const LiveDemo = () => {
             glowColor={eStop ? "hsl(0, 70%, 60%)" : undefined}
           >
             <div className="relative w-full overflow-hidden rounded border border-border/30 bg-background">
-              <div className={webgl ? "aspect-[4/3] sm:aspect-[16/9]" : "aspect-[16/9]"}>
+              <div className="aspect-[4/3] sm:aspect-[16/9]">
                 {webgl ? (
                   <Suspense
                     fallback={
@@ -684,31 +835,31 @@ const LiveDemo = () => {
                       swaySideDeg={render.swaySideDeg}
                       deflectDeg={render.deflectDeg}
                       cargoState={render.cargoState}
+                      cargoU={render.cargoU}
+                      cargoV={render.cargoV}
+                      cargoZ={render.cargoZ}
+                      hitFlash={render.impactAge < 0.6}
+                      zoneState={render.inZone ? "inside" : render.overZone ? "partial" : "none"}
+                      run={{ active: render.runActive, elapsed: render.runElapsed, hits: render.runHits }}
+                      result={lastResult && Date.now() - lastResult.date < 8000 ? lastResult : null}
                       hookLoadT={render.hookLoadT}
                       windKt={render.windKt}
                       running={running}
                       eStop={eStop}
                       modeLabel={modeLabel}
-                      labels={{ dragHint: t("liveDemo.scene.dragHint"), resetView: t("liveDemo.scene.resetView") }}
+                      labels={{
+                        dragHint: t("liveDemo.scene.dragHint"),
+                        resetView: t("liveDemo.scene.resetView"),
+                        time: t("liveDemo.game.hudTime"),
+                        hits: t("liveDemo.game.hudHits"),
+                        landed: t("liveDemo.game.hudLanded"),
+                      }}
                     />
                   </Suspense>
                 ) : (
-                  <CraneScene
-                    slewDeg={render.slew}
-                    mainDeg={render.main}
-                    jibFoldDeg={render.jib}
-                    wireM={render.wire}
-                    swayDeg={render.swayDeg}
-                    swaySideDeg={render.swaySideDeg}
-                    deflectDeg={render.deflectDeg}
-                    cargoState={render.cargoState}
-                    hookLoadT={render.hookLoadT}
-                    windKt={render.windKt}
-                    running={running}
-                    eStop={eStop}
-                    waterPhase={render.waterPhase}
-                    modeLabel={modeLabel}
-                  />
+                  <div className="flex h-full items-center justify-center p-6 text-center font-mono text-xs text-muted-foreground">
+                    {t("liveDemo.scene.noWebgl")}
+                  </div>
                 )}
               </div>
             </div>
@@ -775,6 +926,22 @@ const LiveDemo = () => {
           </HMIPanel>
         </div>
 
+        {/* Challenge + local leaderboard */}
+        <HMIPanel title={t("liveDemo.game.title")} className="mt-4" glowColor="hsl(38, 90%, 60%)">
+          <CraneChallenge
+            mode={mode}
+            run={{ active: render.runActive, elapsed: render.runElapsed, hits: render.runHits }}
+            lastResult={lastResult}
+            board={board}
+            playerName={playerName}
+            onNameChange={handleNameChange}
+            onNewRound={handleNewRound}
+            onClearBoard={handleClearBoard}
+            penaltyS={PENALTY_S}
+            t={t}
+          />
+        </HMIPanel>
+
         {/* Telemetry strip */}
         <HMIPanel title={t("liveDemo.telemetry.title")} className="mt-4">
           <CraneTelemetry
@@ -789,7 +956,7 @@ const LiveDemo = () => {
             hydraulicBar={render.hydraulicBar}
             windKt={render.windKt}
             swayDeg={swayTotal}
-            slewSector={atPickup ? "pickup" : atLanding ? "landing" : null}
+            slewSector={hookZone}
             labels={{
               load: t("liveDemo.gauge.load"),
               swl: t("liveDemo.gauge.swl"),
@@ -824,6 +991,8 @@ const LiveDemo = () => {
                 swl: render.swl,
                 swayDeg: render.swayDeg,
                 swaySideDeg: render.swaySideDeg,
+                loadHits: render.runHits,
+                loadContact: render.impactAge < 0.5,
                 cmdRawSlew: render.cmdRawSlew,
                 wire: render.wire,
                 shaperDelay: render.shaperDelay,

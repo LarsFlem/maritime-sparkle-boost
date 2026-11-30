@@ -54,30 +54,105 @@ export const slewDir = (slewDeg: number): { u: number; v: number } => {
   return { u: Math.cos(a), v: Math.sin(a) };
 };
 
-/** Where a ray from the pedestal along `dir` is inside `rect`, as [rIn, rOut] (can be negative). */
-export const rayThrough = (dir: { u: number; v: number }, rect: PlanRect): [number, number] | null => {
-  let t0 = -Infinity, t1 = Infinity;
-  for (const [d, lo, hi] of [[dir.u, rect.u0, rect.u1], [dir.v, rect.v0, rect.v1]]) {
-    if (Math.abs(d) < 1e-9) {
-      if (lo > 0 || hi < 0) return null;
-      continue;
-    }
-    const a = lo / d, b = hi / d;
-    t0 = Math.max(t0, Math.min(a, b));
-    t1 = Math.min(t1, Math.max(a, b));
-  }
-  return t0 < t1 ? [t0, t1] : null;
+export const planAt = (r: number, slewDeg: number): { u: number; v: number } => {
+  const d = slewDir(slewDeg);
+  return { u: r * d.u, v: r * d.v };
 };
 
-const inRect = (u: number, v: number, r: PlanRect) => u >= r.u0 && u <= r.u1 && v >= r.v0 && v <= r.v1;
+/** Outreach and slew angle that put the jib tip over plan point (u, v). */
+export const polarOf = (u: number, v: number): { r: number; slew: number } => ({
+  r: Math.hypot(u, v),
+  slew: LANDING_SLEW + (Math.atan2(v, u) * 180) / Math.PI,
+});
 
-/** Height of whatever lies under the boom at outreach `r` and slew `slewDeg`: own deck, barge deck or sea. */
+// --- Cargo, zones and obstacles ---
+// The cargo is a 20 ft container lying fore-and-aft. It keeps that heading on
+// the hook (tag lines), so in plan it is always an axis-aligned rectangle.
+export const CONT_L = 6.0; // along the ship (v)
+export const CONT_B = 2.5; // across the ship (u)
+
+export const PICKUP_SPOT = planAt(PICKUP_R, PICKUP_SLEW);
+export const LANDING_SPOT = planAt(LANDING_R, LANDING_SLEW);
+/** Where the container starts, marked on deck. */
+export const PICKUP_ZONE: PlanRect = {
+  u0: PICKUP_SPOT.u - 3, u1: PICKUP_SPOT.u + 3, v0: PICKUP_SPOT.v - 5, v1: PICKUP_SPOT.v + 5,
+};
+/** The container must end up wholly inside this area on the barge. */
+export const LANDING_ZONE: PlanRect = { u0: 17.5, u1: 24.5, v0: -7, v1: 7 };
+
+export const footprintAt = (u: number, v: number): PlanRect => ({
+  u0: u - CONT_B / 2, u1: u + CONT_B / 2, v0: v - CONT_L / 2, v1: v + CONT_L / 2,
+});
+export const rectsOverlap = (a: PlanRect, b: PlanRect, margin = 0) =>
+  a.u0 < b.u1 - margin && a.u1 > b.u0 + margin && a.v0 < b.v1 - margin && a.v1 > b.v0 + margin;
+export const rectContains = (outer: PlanRect, inner: PlanRect, slack = 0) =>
+  inner.u0 >= outer.u0 - slack && inner.u1 <= outer.u1 + slack && inner.v0 >= outer.v0 - slack && inner.v1 <= outer.v1 + slack;
+export const pointIn = (u: number, v: number, r: PlanRect) => u >= r.u0 && u <= r.u1 && v >= r.v0 && v <= r.v1;
+
+/** Containers already stowed on deck. The first two sit in the swing path, so the load has to be lifted over them. */
+export interface DeckCargo { u: number; v: number; tiers: number }
+export const DECK_CARGO: DeckCargo[] = [
+  { u: 3, v: -14, tiers: 1 },
+  { u: 5.6, v: -14, tiers: 1 },
+  { u: -8, v: -33, tiers: 2 },
+  { u: -4.6, v: -33, tiers: 1 },
+];
+
+/** Surfaces something can rest on: own deck, barge deck and the tops of the deck cargo. */
+const SURFACES: { rect: PlanRect; z: number }[] = [
+  { rect: HULL, z: 0 },
+  { rect: BARGE, z: BARGE_DECK_Z },
+  ...DECK_CARGO.map((c) => ({ rect: footprintAt(c.u, c.v), z: c.tiers * CONTAINER_H_M })),
+];
+
+/** Height of the highest surface under plan point (u, v); the sea if there is none. */
+export const surfacePlan = (u: number, v: number): number =>
+  SURFACES.reduce((z, s) => (pointIn(u, v, s.rect) ? Math.max(z, s.z) : z), WATER_Z);
+
+/** Height of whatever lies under the boom at outreach `r` and slew `slewDeg`. */
 export const surfaceAt = (r: number, slewDeg: number): number => {
-  const d = slewDir(slewDeg);
-  const u = r * d.u, v = r * d.v;
-  if (inRect(u, v, HULL)) return 0;
-  if (inRect(u, v, BARGE)) return BARGE_DECK_Z;
-  return WATER_Z;
+  const p = planAt(r, slewDeg);
+  return surfacePlan(p.u, p.v);
+};
+
+/**
+ * What a container centred on (u, v) would sit on: the highest surface under
+ * any part of it. It is only `supported` if that surface carries all of it —
+ * a container half over the ship's side would tip.
+ */
+export const restingOn = (u: number, v: number) => {
+  const fp = footprintAt(u, v);
+  let floor = WATER_Z;
+  let support: PlanRect | null = null;
+  for (const s of SURFACES) {
+    if (rectsOverlap(fp, s.rect) && s.z > floor) { floor = s.z; support = s.rect; }
+  }
+  return {
+    floor,
+    supported: support !== null && rectContains(support, fp, 0.25),
+    onBarge: support === BARGE,
+  };
+};
+
+/** Solid things the load can hit, with their height range (m above main deck). */
+interface Box3 extends PlanRect { z0: number; z1: number }
+const OBSTACLES: Box3[] = [
+  { ...HULL, z0: -7.5, z1: 0 },
+  { ...BARGE, z0: BARGE_DECK_Z - 3, z1: BARGE_DECK_Z },
+  { ...SUPERSTRUCTURE, z0: 0, z1: 7 },
+  { u0: -2.6, u1: 2.6, v0: -2.6, v1: 2.6, z0: 0, z1: 4.9 }, // crane pedestal and house
+  ...DECK_CARGO.map((c) => ({ ...footprintAt(c.u, c.v), z0: 0, z1: c.tiers * CONTAINER_H_M })),
+];
+
+/**
+ * Does a container centred on (u, v) with its bottom at `zBottom` run into
+ * something? Settling onto a surface from above is not a hit (the hoist stops
+ * on it); only going in from the side, more than 0.3 m below the top, counts.
+ */
+export const loadHits = (u: number, v: number, zBottom: number): boolean => {
+  const fp = footprintAt(u, v);
+  const zTop = zBottom + CONTAINER_H_M;
+  return OBSTACLES.some((b) => rectsOverlap(fp, b, 0.05) && zBottom < b.z1 - 0.3 && zTop > b.z0 + 0.05);
 };
 
 export interface CraneFk {

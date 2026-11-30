@@ -13,6 +13,9 @@ export interface CranePlcSnapshot {
   swl: number;
   swayDeg: number;
   swaySideDeg: number;
+  /** Load collisions counted in the current run */
+  loadHits: number;
+  loadContact: boolean;
   cmdRawSlew: number;
   wire: number;
   /** Input-shaper delay (half damped sway period), 0 when shaping is off */
@@ -122,6 +125,12 @@ const CranePlcView = ({ snap, hint }: CranePlcViewProps) => {
     st("IF rUtil >= 0.98 THEN bMomTrip := TRUE;"),
     st("ELSIF rUtil <= 0.95 THEN bMomTrip := FALSE; END_IF", { watch: [{ label: "bMomTrip", value: snap.momTrip }] }),
     st("bBlockLuffOut := bMomTrip;  (* blocks every motion that increases outreach *)", { active: snap.momTrip }),
+    st(""),
+    st("(* Load envelope: container vs ship's side, barge, deck cargo and pedestal *)"),
+    st("fbLoadEnvelope(rHookU := rHookU, rHookV := rHookV, rHookZ := rHookZ);"),
+    st("IF fbLoadEnvelope.bContact THEN", { active: snap.loadContact, watch: [{ label: "hits", value: String(snap.loadHits) }] }),
+    st("  fbAxes.Halt();  (* every axis stops; back off to free the load *)", { active: snap.loadContact }),
+    st("END_IF"),
     st(""),
     st("(* Hoist lower limit: hook or container stops on deck, barge or water *)"),
     st("fbSurface(rR := rR, rSlew := rSlew, eCargo := eCargoState);"),
