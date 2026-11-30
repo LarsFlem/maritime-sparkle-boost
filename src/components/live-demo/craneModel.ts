@@ -33,9 +33,52 @@ export const SECTOR_HALF = 12; // ± degrees considered "in sector"
 export const PICKUP_R = 9; // container position on own deck
 export const LANDING_R = 21; // container position on barge
 export const BARGE_DECK_Z = -3; // barge deck below main deck
+export const WATER_Z = -4; // sea surface below main deck
 export const ZONE_HALF_R = 2.2; // radial tolerance for the zones
 
 const rad = (d: number) => (d * Math.PI) / 180;
+
+// --- Plan (top view) geometry ---
+// Pedestal at the origin. u points outboard (towards the barge), v points
+// forward. The landing sector looks straight outboard; slew 0..180° sweeps
+// from inboard-aft, round the stern side, to outboard-forward. The other half
+// is closed off by the superstructure forward of the crane.
+export interface PlanRect { u0: number; u1: number; v0: number; v1: number }
+export const HULL: PlanRect = { u0: -14, u1: 13.5, v0: -45, v1: 32 };
+export const BARGE: PlanRect = { u0: 16.5, u1: 25.5, v0: -14, v1: 14 };
+export const SUPERSTRUCTURE: PlanRect = { u0: -11, u1: 7, v0: 14, v1: 24 };
+
+/** Unit vector of the boom in plan for a slew angle. */
+export const slewDir = (slewDeg: number): { u: number; v: number } => {
+  const a = rad(slewDeg - LANDING_SLEW);
+  return { u: Math.cos(a), v: Math.sin(a) };
+};
+
+/** Where a ray from the pedestal along `dir` is inside `rect`, as [rIn, rOut] (can be negative). */
+export const rayThrough = (dir: { u: number; v: number }, rect: PlanRect): [number, number] | null => {
+  let t0 = -Infinity, t1 = Infinity;
+  for (const [d, lo, hi] of [[dir.u, rect.u0, rect.u1], [dir.v, rect.v0, rect.v1]]) {
+    if (Math.abs(d) < 1e-9) {
+      if (lo > 0 || hi < 0) return null;
+      continue;
+    }
+    const a = lo / d, b = hi / d;
+    t0 = Math.max(t0, Math.min(a, b));
+    t1 = Math.min(t1, Math.max(a, b));
+  }
+  return t0 < t1 ? [t0, t1] : null;
+};
+
+const inRect = (u: number, v: number, r: PlanRect) => u >= r.u0 && u <= r.u1 && v >= r.v0 && v <= r.v1;
+
+/** Height of whatever lies under the boom at outreach `r` and slew `slewDeg`: own deck, barge deck or sea. */
+export const surfaceAt = (r: number, slewDeg: number): number => {
+  const d = slewDir(slewDeg);
+  const u = r * d.u, v = r * d.v;
+  if (inRect(u, v, HULL)) return 0;
+  if (inRect(u, v, BARGE)) return BARGE_DECK_Z;
+  return WATER_Z;
+};
 
 export interface CraneFk {
   /** knuckle joint */

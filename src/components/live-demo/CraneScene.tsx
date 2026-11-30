@@ -7,8 +7,18 @@ import {
   BARGE_DECK_Z,
   PICKUP_SLEW,
   LANDING_SLEW,
-  SECTOR_HALF,
+  SLEW_MIN,
+  SLEW_MAX,
+  L_MAIN,
+  L_JIB,
+  HULL,
+  BARGE,
+  SUPERSTRUCTURE,
+  PlanRect,
   inSector,
+  slewDir,
+  rayThrough,
+  surfaceAt,
 } from "./craneModel";
 
 interface CraneSceneProps {
@@ -16,7 +26,10 @@ interface CraneSceneProps {
   mainDeg: number;
   jibFoldDeg: number;
   wireM: number;
+  /** Load swing in/out along the boom (deg), drawn in the side view */
   swayDeg: number;
+  /** Load swing sideways from slewing (deg), drawn in the top view and sway indicator */
+  swaySideDeg: number;
   /** Elastic boom deflection under load (visual only) */
   deflectDeg: number;
   cargoState: "deck" | "carried" | "landed";
@@ -42,6 +55,38 @@ const rad = (d: number) => (d * Math.PI) / 180;
 
 const CONT_W = CONTAINER_W_M * SCALE;
 const CONT_H = CONTAINER_H_M * SCALE;
+
+// --- Top-view inset (plan). Outboard points left, as in the side view, forward points up. ---
+const PLAN = { x: 10, y: 10, w: 150, h: 142, cx: 80, cy: 85, k: 2.3 };
+const pu = (u: number) => PLAN.cx - u * PLAN.k;
+const pv = (v: number) => PLAN.cy - v * PLAN.k;
+const planRect = (r: PlanRect) => ({
+  x: pu(r.u1), y: pv(r.v1), width: (r.u1 - r.u0) * PLAN.k, height: (r.v1 - r.v0) * PLAN.k,
+});
+const REACH = L_MAIN + L_JIB;
+const CONT_PLAN = { du: 2.5, dv: 6 }; // container footprint seen from above (m)
+const planAt = (r: number, slewDeg: number) => {
+  const d = slewDir(slewDeg);
+  return { u: r * d.u, v: r * d.v };
+};
+const PICKUP_PLAN = planAt(PICKUP_R, PICKUP_SLEW);
+const LANDING_PLAN = planAt(LANDING_R, LANDING_SLEW);
+const REACH_ARC = Array.from({ length: 37 }, (_, i) => {
+  const p = planAt(REACH, SLEW_MIN + ((SLEW_MAX - SLEW_MIN) * i) / 36);
+  return `${pu(p.u).toFixed(1)},${pv(p.v).toFixed(1)}`;
+}).join(" ");
+
+/** Container seen from above, centred on (u, v). */
+const PlanContainer = ({ u, v, dashed }: { u: number; v: number; dashed?: boolean }) => (
+  <rect
+    x={pu(u) - (CONT_PLAN.du * PLAN.k) / 2} y={pv(v) - (CONT_PLAN.dv * PLAN.k) / 2}
+    width={CONT_PLAN.du * PLAN.k} height={CONT_PLAN.dv * PLAN.k} rx={0.8}
+    fill={dashed ? "none" : "hsl(22, 60%, 45%)"}
+    stroke={dashed ? "hsl(200, 100%, 60%)" : "hsl(22, 70%, 30%)"}
+    strokeOpacity={dashed ? 0.5 : 1} strokeWidth={0.8}
+    strokeDasharray={dashed ? "2 1.5" : undefined}
+  />
+);
 
 /** Tapered boom segment drawn as a polygon between two joints. */
 const BoomSegment = ({
@@ -90,6 +135,7 @@ const CraneScene = ({
   jibFoldDeg,
   wireM,
   swayDeg,
+  swaySideDeg,
   deflectDeg,
   cargoState,
   hookLoadT,
@@ -110,10 +156,21 @@ const CraneScene = ({
   const hookZm = fk.tz - wireM * Math.cos(rad(swayDeg));
   const hook = { x: mx(hookXm), y: my(hookZm) };
 
+  // The side view is a section along the boom: what it cuts through (own deck,
+  // sea, barge) depends on where the crane is slewed.
+  const dir = slewDir(slewDeg);
+  const hullSec = rayThrough(dir, HULL) ?? [-12, 13.5];
+  const deckEdgeR = hullSec[1];
+  const hullBackX = Math.min(785, mx(hullSec[0]));
+  const bargeHit = rayThrough(dir, BARGE);
+  const bargeSec = bargeHit && bargeHit[1] > 0 ? [Math.max(0, bargeHit[0]), bargeHit[1]] : null;
+  const landingInSection = !!bargeSec && LANDING_R > bargeSec[0] && LANDING_R < bargeSec[1];
+
   // Container placement
   const atPickupSector = inSector(slewDeg, PICKUP_SLEW);
   const atLandingSector = inSector(slewDeg, LANDING_SLEW);
   let contCx = 0, contTopY = 0, ghost = false, contSurfaceY = WATER_Y;
+  let contVisible = true;
   if (cargoState === "deck") {
     contCx = mx(PICKUP_R);
     contTopY = my(CONTAINER_H_M);
@@ -123,14 +180,28 @@ const CraneScene = ({
     contCx = mx(LANDING_R);
     contTopY = my(BARGE_DECK_Z + CONTAINER_H_M);
     ghost = !atLandingSector;
+    contVisible = landingInSection;
     contSurfaceY = my(BARGE_DECK_Z);
   } else {
     contCx = hook.x;
     contTopY = hook.y + 6;
     ghost = false;
-    contSurfaceY = hookXm > LANDING_R - 4 && atLandingSector ? my(BARGE_DECK_Z)
-      : hookXm < PICKUP_R + 4 ? DECK_Y : WATER_Y;
+    contSurfaceY = my(surfaceAt(hookXm, slewDeg));
   }
+
+  // Top view: boom, hook and the container where it really is.
+  const tang = { u: -dir.v, v: dir.u }; // direction of increasing slew
+  const sideM = wireM * Math.sin(rad(swaySideDeg));
+  const planKnuckle = { u: fk.kx * dir.u, v: fk.kx * dir.v };
+  const planTip = { u: fk.tx * dir.u, v: fk.tx * dir.v };
+  const planHook = { u: hookXm * dir.u + sideM * tang.u, v: hookXm * dir.v + sideM * tang.v };
+  const planCargo = cargoState === "deck" ? PICKUP_PLAN : cargoState === "landed" ? LANDING_PLAN : planHook;
+
+  // Sway indicator: 2.4 px per degree, in/out horizontal (out = left), sideways vertical.
+  const swayTotal = Math.hypot(swayDeg, swaySideDeg);
+  const swayScale = Math.min(1, 28 / Math.max(0.01, swayTotal * 2.4));
+  const swayDot = { x: -swayDeg * 2.4 * swayScale, y: -swaySideDeg * 2.4 * swayScale };
+  const swayColor = swayTotal > 10 ? "hsl(0, 70%, 55%)" : swayTotal > 5 ? "hsl(38, 85%, 60%)" : "hsl(180, 70%, 55%)";
   const contBottomY = contTopY + CONT_H;
   const heightAbove = Math.max(0, (contSurfaceY - contBottomY) / SCALE);
   const shadowScale = Math.max(0.25, 1 - heightAbove / 30);
@@ -147,10 +218,6 @@ const CraneScene = ({
 
   const accentColor = eStop ? "hsl(0, 70%, 55%)" : "hsl(200, 100%, 60%)";
   const windArrowLen = Math.min(60, 10 + windKt * 1.4);
-
-  // Slew rose geometry (semicircular dial, 0°..180° mapped left→right over
-  // the top). With SVG's y-down axis, y = sin(180°+deg)·r lands 90° at the top.
-  const roseAngle = (deg: number) => rad(180 + deg);
 
   return (
     <svg viewBox={`0 0 ${VB_W} ${VB_H}`} className="w-full h-full" preserveAspectRatio="xMidYMid meet">
@@ -174,6 +241,9 @@ const CraneScene = ({
         <pattern id="craneGrid" width="40" height="40" patternUnits="userSpaceOnUse">
           <path d="M 40 0 L 0 0 0 40" fill="none" stroke="hsl(200, 100%, 50%)" strokeOpacity="0.05" strokeWidth="0.5" />
         </pattern>
+        <clipPath id="cranePlanClip">
+          <rect x={PLAN.x} y={PLAN.y} width={PLAN.w} height={PLAN.h} rx={4} />
+        </clipPath>
         <filter id="craneGlow" x="-50%" y="-50%" width="200%" height="200%">
           <feGaussianBlur stdDeviation="2" result="blur" />
           <feMerge>
@@ -196,42 +266,53 @@ const CraneScene = ({
           stroke="hsl(200, 60%, 40%)" strokeOpacity={0.18 - i * 0.05} strokeWidth={0.6} fill="none" />
       ))}
 
-      {/* Barge (left, lower deck) */}
-      <g>
-        <path
-          d={`M ${mx(25.5)} ${my(BARGE_DECK_Z)} L ${mx(16.5)} ${my(BARGE_DECK_Z)} L ${mx(17)} ${WATER_Y + 8} L ${mx(25)} ${WATER_Y + 8} Z`}
-          fill="hsl(210, 20%, 14%)" stroke="hsl(210, 25%, 28%)" strokeWidth={1}
-        />
-        {[18, 23.5].map((r) => (
-          <circle key={r} cx={mx(r)} cy={my(BARGE_DECK_Z) + 8} r={2.5} fill="hsl(38, 70%, 50%)" fillOpacity={0.5} />
-        ))}
-        <rect x={mx(LANDING_R) - CONT_W / 2 - 4} y={my(BARGE_DECK_Z) - 2} width={CONT_W + 8} height={4}
-          fill="none" stroke={accentColor} strokeOpacity={0.45} strokeDasharray="4 3" strokeWidth={1} />
-        <text x={mx(LANDING_R)} y={my(BARGE_DECK_Z) - 9} textAnchor="middle" fontSize={9}
-          fontFamily="monospace" fill="hsl(var(--muted-foreground))" opacity={0.7}>
-          BARGE — LANDING
-        </text>
-      </g>
+      {/* Barge — only where the section along the boom crosses it */}
+      {bargeSec && (
+        <g>
+          <path
+            d={`M ${mx(bargeSec[1])} ${my(BARGE_DECK_Z)} L ${mx(bargeSec[0])} ${my(BARGE_DECK_Z)} L ${mx(bargeSec[0] + 0.5)} ${WATER_Y + 8} L ${mx(bargeSec[1] - 0.5)} ${WATER_Y + 8} Z`}
+            fill="hsl(210, 20%, 14%)" stroke="hsl(210, 25%, 28%)" strokeWidth={1}
+          />
+          {bargeSec[1] - bargeSec[0] > 4 && [bargeSec[0] + 1.5, bargeSec[1] - 1.5].map((r) => (
+            <circle key={r} cx={mx(r)} cy={my(BARGE_DECK_Z) + 8} r={2.5} fill="hsl(38, 70%, 50%)" fillOpacity={0.5} />
+          ))}
+          {atLandingSector && landingInSection && (
+            <rect x={mx(LANDING_R) - CONT_W / 2 - 4} y={my(BARGE_DECK_Z) - 2} width={CONT_W + 8} height={4}
+              fill="none" stroke={accentColor} strokeOpacity={0.45} strokeDasharray="4 3" strokeWidth={1} />
+          )}
+          {bargeSec[1] - bargeSec[0] > 4 && (
+            <text x={mx(atLandingSector && landingInSection ? LANDING_R : (bargeSec[0] + bargeSec[1]) / 2)}
+              y={WATER_Y + 22} textAnchor="middle" fontSize={9}
+              fontFamily="monospace" fill="hsl(var(--muted-foreground))" opacity={0.7}>
+              {atLandingSector && landingInSection ? "BARGE — LANDING" : "BARGE"}
+            </text>
+          )}
+        </g>
+      )}
 
-      {/* Own vessel (right) */}
+      {/* Own vessel — the deck runs out to the ship's side in this slew direction */}
       <g>
         <path
-          d={`M ${mx(13.5)} ${DECK_Y} L 785 ${DECK_Y} L 775 ${WATER_Y - 4} L ${mx(12.8)} ${WATER_Y - 4} Z`}
+          d={`M ${mx(deckEdgeR)} ${DECK_Y} L ${hullBackX} ${DECK_Y} L ${hullBackX - 10} ${WATER_Y - 4} L ${mx(deckEdgeR - 0.7)} ${WATER_Y - 4} Z`}
           fill="hsl(210, 20%, 14%)" stroke="hsl(210, 25%, 28%)" strokeWidth={1}
         />
-        {[mx(11.5), PED_X + 60, PED_X + 95].map((x) => (
+        {[mx(deckEdgeR - 2), PED_X + 60, PED_X + 95].filter((x) => x < hullBackX - 15).map((x) => (
           <circle key={x} cx={x} cy={WATER_Y - 16} r={3} fill="hsl(38, 70%, 50%)" fillOpacity={0.5} />
         ))}
-        <rect x={mx(PICKUP_R) - CONT_W / 2 - 4} y={DECK_Y - 2} width={CONT_W + 8} height={4}
-          fill="none" stroke={accentColor} strokeOpacity={0.45} strokeDasharray="4 3" strokeWidth={1} />
-        <text x={mx(PICKUP_R)} y={DECK_Y - 9} textAnchor="middle" fontSize={9}
-          fontFamily="monospace" fill="hsl(var(--muted-foreground))" opacity={0.7}>
-          PICKUP
-        </text>
+        {atPickupSector && (
+          <>
+            <rect x={mx(PICKUP_R) - CONT_W / 2 - 4} y={DECK_Y - 2} width={CONT_W + 8} height={4}
+              fill="none" stroke={accentColor} strokeOpacity={0.45} strokeDasharray="4 3" strokeWidth={1} />
+            <text x={mx(PICKUP_R)} y={DECK_Y - 9} textAnchor="middle" fontSize={9}
+              fontFamily="monospace" fill="hsl(var(--muted-foreground))" opacity={0.7}>
+              PICKUP
+            </text>
+          </>
+        )}
       </g>
 
       {/* Container shadow */}
-      {!ghost && (
+      {!ghost && contVisible && (
         <ellipse cx={contCx} cy={contSurfaceY + 2} rx={(CONT_W / 2) * shadowScale} ry={3.5 * shadowScale}
           fill="black" opacity={cargoState === "carried" ? shadowOpacity : 0.3} />
       )}
@@ -278,6 +359,7 @@ const CraneScene = ({
       </g>
 
       {/* Container */}
+      {contVisible && (
       <g
         opacity={ghost ? 0.22 : 1}
         style={{
@@ -307,68 +389,79 @@ const CraneScene = ({
           </>
         )}
       </g>
-      {ghost && (
+      )}
+      {ghost && contVisible && (
         <text x={contCx} y={contTopY - 6} textAnchor="middle" fontSize={8} fontFamily="monospace"
           fill="hsl(var(--muted-foreground))" opacity={0.55}>
           {cargoState === "deck" ? `SLEW ${PICKUP_SLEW}°` : `SLEW ${LANDING_SLEW}°`}
         </text>
       )}
 
-      {/* Slew rose (top-left) */}
-      <g transform="translate(64, 78)">
-        <text x={0} y={-48} textAnchor="middle" fontSize={9} fontFamily="monospace"
-          fill="hsl(var(--muted-foreground))" opacity={0.75}>SLEW</text>
-        <circle cx={0} cy={0} r={36} fill="hsl(var(--background))" fillOpacity={0.5}
-          stroke="hsl(var(--border))" strokeWidth={1} />
-        {/* Sector arcs */}
-        {[
-          { c: PICKUP_SLEW, col: "hsl(180, 100%, 55%)", label: "P" },
-          { c: LANDING_SLEW, col: "hsl(150, 70%, 55%)", label: "L" },
-        ].map(({ c, col, label }) => {
-          const a1 = roseAngle(c - SECTOR_HALF);
-          const a2 = roseAngle(c + SECTOR_HALF);
-          const r = 30;
-          const p1 = { x: Math.cos(a1) * r, y: Math.sin(a1) * r };
-          const p2 = { x: Math.cos(a2) * r, y: Math.sin(a2) * r };
-          const pl = { x: Math.cos(roseAngle(c)) * 22, y: Math.sin(roseAngle(c)) * 22 };
-          return (
-            <g key={label}>
-              <path d={`M ${p1.x} ${p1.y} A ${r} ${r} 0 0 1 ${p2.x} ${p2.y}`}
-                fill="none" stroke={col} strokeWidth={4} strokeOpacity={0.6} strokeLinecap="round" />
-              <text x={pl.x} y={pl.y + 3} textAnchor="middle" fontSize={8} fontFamily="monospace" fill={col}>{label}</text>
-            </g>
-          );
-        })}
-        {/* Ticks */}
-        {[0, 45, 90, 135, 180].map((d) => {
-          const a = roseAngle(d);
-          return (
-            <line key={d}
-              x1={Math.cos(a) * 32} y1={Math.sin(a) * 32}
-              x2={Math.cos(a) * 36} y2={Math.sin(a) * 36}
-              stroke="hsl(var(--muted-foreground))" strokeWidth={1} strokeOpacity={0.5} />
-          );
-        })}
-        {/* Needle (boom direction) */}
-        <line x1={0} y1={0}
-          x2={Math.cos(roseAngle(slewDeg)) * 30} y2={Math.sin(roseAngle(slewDeg)) * 30}
-          stroke={accentColor} strokeWidth={2.5} strokeLinecap="round"
-          style={{ filter: `drop-shadow(0 0 3px ${accentColor}70)` }} />
-        <circle cx={0} cy={0} r={3.5} fill="hsl(var(--card))" stroke={accentColor} strokeWidth={1.5} />
-        <text x={0} y={52} textAnchor="middle" fontSize={10} fontFamily="monospace" fill={accentColor}>
-          {Math.round(slewDeg).toString().padStart(3, "0")}°
+      {/* Top view (top-left): the crane slewing over own deck and the barge alongside */}
+      <g>
+        <rect x={PLAN.x} y={PLAN.y} width={PLAN.w} height={PLAN.h} rx={4}
+          fill="hsl(212, 45%, 9%)" fillOpacity={0.9} stroke="hsl(var(--border))" strokeWidth={1} />
+        <g clipPath="url(#cranePlanClip)">
+          <rect {...planRect(HULL)} fill="hsl(210, 20%, 15%)" stroke="hsl(210, 25%, 32%)" strokeWidth={0.8} />
+          <rect {...planRect(SUPERSTRUCTURE)} fill="hsl(210, 18%, 24%)" stroke="hsl(210, 25%, 36%)" strokeWidth={0.8} />
+          <rect {...planRect(BARGE)} fill="hsl(210, 20%, 15%)" stroke="hsl(210, 25%, 32%)" strokeWidth={0.8} />
+          {/* Working range: 0–180° slew at full reach */}
+          <polyline points={`${pu(0)},${pv(0)} ${REACH_ARC} ${pu(0)},${pv(0)}`}
+            fill={accentColor} fillOpacity={0.04}
+            stroke="hsl(var(--muted-foreground))" strokeOpacity={0.35} strokeWidth={0.8} strokeDasharray="3 3" />
+          {/* Pickup and landing spots */}
+          <PlanContainer u={PICKUP_PLAN.u} v={PICKUP_PLAN.v} dashed />
+          <PlanContainer u={LANDING_PLAN.u} v={LANDING_PLAN.v} dashed />
+          <PlanContainer u={planCargo.u} v={planCargo.v} />
+          {/* Boom: main boom to the knuckle, jib to the tip */}
+          <line x1={pu(0)} y1={pv(0)} x2={pu(planKnuckle.u)} y2={pv(planKnuckle.v)}
+            stroke="hsl(38, 85%, 58%)" strokeWidth={3.2} strokeLinecap="round" />
+          <line x1={pu(planKnuckle.u)} y1={pv(planKnuckle.v)} x2={pu(planTip.u)} y2={pv(planTip.v)}
+            stroke="hsl(38, 85%, 58%)" strokeWidth={2.2} strokeLinecap="round" />
+          <line x1={pu(planTip.u)} y1={pv(planTip.v)} x2={pu(planHook.u)} y2={pv(planHook.v)}
+            stroke="hsl(180, 50%, 62%)" strokeWidth={1} />
+          <circle cx={pu(planHook.u)} cy={pv(planHook.v)} r={2} fill="hsl(180, 60%, 65%)" />
+          <circle cx={pu(0)} cy={pv(0)} r={3.5} fill="hsl(210, 15%, 18%)" stroke="hsl(38, 80%, 60%)" strokeWidth={1.2} />
+        </g>
+        <text x={PLAN.x + 6} y={PLAN.y + 12} fontSize={8} fontFamily="monospace"
+          fill="hsl(var(--muted-foreground))" opacity={0.8}>TOP VIEW</text>
+        <text x={PLAN.x + PLAN.w - 6} y={PLAN.y + 12} textAnchor="end" fontSize={10} fontFamily="monospace"
+          fill={accentColor}>SLEW {Math.round(slewDeg).toString().padStart(3, "0")}°</text>
+        <text x={pu(BARGE.u1) + 1} y={pv(BARGE.v0) + 9} fontSize={7} fontFamily="monospace"
+          fill="hsl(var(--muted-foreground))" opacity={0.7}>BARGE</text>
+      </g>
+
+      {/* Sway indicator: in/out horizontal (out to the left), sideways vertical */}
+      <g transform="translate(212, 74)">
+        <text x={0} y={-36} textAnchor="middle" fontSize={9} fontFamily="monospace"
+          fill="hsl(var(--muted-foreground))" opacity={0.75}>SWAY</text>
+        <circle r={24} fill="hsl(var(--background))" fillOpacity={0.5}
+          stroke="hsl(0, 60%, 50%)" strokeOpacity={0.45} strokeWidth={1} />
+        <circle r={12} fill="none" stroke="hsl(38, 80%, 55%)" strokeOpacity={0.45} strokeWidth={1} strokeDasharray="2 2" />
+        <line x1={-28} y1={0} x2={28} y2={0} stroke="hsl(var(--muted-foreground))" strokeOpacity={0.35} strokeWidth={0.8} />
+        <line x1={0} y1={-28} x2={0} y2={28} stroke="hsl(var(--muted-foreground))" strokeOpacity={0.35} strokeWidth={0.8} />
+        <circle cx={swayDot.x} cy={swayDot.y} r={3.5} fill={swayColor}
+          style={{ filter: `drop-shadow(0 0 3px ${swayColor})` }} />
+        <text x={0} y={42} textAnchor="middle" fontSize={10} fontFamily="monospace" fill={swayColor}>
+          {swayTotal.toFixed(1)}°
         </text>
       </g>
 
-      {/* Wind indicator */}
-      <g transform="translate(140, 40)">
+      {/* Wind indicator — blows outboard, towards the barge */}
+      <g transform="translate(262, 40)">
         <text x={0} y={-4} fontSize={9} fontFamily="monospace" fill="hsl(var(--muted-foreground))" opacity={0.75}>WIND</text>
-        <line x1={0} y1={6} x2={windArrowLen} y2={6} stroke={accentColor} strokeWidth={1.5} strokeOpacity={0.8} />
-        <polygon points={`${windArrowLen},6 ${windArrowLen - 6},2 ${windArrowLen - 6},10`} fill={accentColor} fillOpacity={0.85} />
+        <line x1={windArrowLen} y1={6} x2={0} y2={6} stroke={accentColor} strokeWidth={1.5} strokeOpacity={0.8} />
+        <polygon points={`0,6 6,2 6,10`} fill={accentColor} fillOpacity={0.85} />
         <text x={0} y={22} fontSize={10} fontFamily="monospace" fill={accentColor} opacity={0.9}>
           {windKt.toFixed(0)} kt
         </text>
       </g>
+
+      {/* What the main picture is */}
+      <text x={16} y={VB_H - 12} fontSize={9} fontFamily="monospace"
+        fill="hsl(var(--muted-foreground))" opacity={0.6}>
+        SIDE VIEW ALONG BOOM · SLEW {Math.round(slewDeg).toString().padStart(3, "0")}°
+      </text>
 
       {/* Hook load readout near hook */}
       {cargoState === "carried" && hookLoadT > 0.2 && (

@@ -13,7 +13,7 @@ import CraneExplainer from "@/components/live-demo/CraneExplainer";
 import CranePlcView from "@/components/live-demo/CranePlcView";
 import DemoPagerNav from "@/components/DemoPagerNav";
 import {
-  craneFk, craneIk, swlAt, inSector,
+  craneFk, craneIk, swlAt, inSector, surfaceAt,
   SLEW_MIN, SLEW_MAX, MAIN_MIN, MAIN_MAX, JIB_MIN, JIB_MAX, WIRE_MIN, WIRE_MAX,
   CONTAINER_T, CONTAINER_H_M, SWL_RATED_T,
   PICKUP_SLEW, LANDING_SLEW, PICKUP_R, LANDING_R, BARGE_DECK_Z,
@@ -53,11 +53,6 @@ const TAU = {
 // at the longest wire (28 m → ~5.3 s).
 const SHAPER_HISTORY = 80;
 
-// Surfaces under the hook (m above main deck), matching the scene drawing.
-const DECK_EDGE_R = 13.5;
-const BARGE_R_MIN = 16.5;
-const BARGE_R_MAX = 25.5;
-const WATER_Z = -4;
 const MOMENT_TRIP = 0.98; // load-moment utilisation that blocks outreach-increasing motion
 const MOMENT_RESET = 0.95;
 
@@ -77,16 +72,22 @@ const TIP0 = craneFk(INIT.main, INIT.jib).tx;
 
 type ShaperSample = { slew: number; main: number; jib: number };
 
-/** Lowest hook height allowed at outreach `r`: the hook (or the carried container) rests on whatever is below. */
+/**
+ * Lowest hook height allowed at outreach `r`: the hook (or the carried container)
+ * rests on whatever lies under the boom in this slew direction — own deck, barge or sea.
+ */
 const hookFloor = (r: number, slew: number, cargo: "deck" | "carried" | "landed"): number => {
-  const overBarge = inSector(slew, LANDING_SLEW) && r >= BARGE_R_MIN && r <= BARGE_R_MAX;
-  const surface = r <= DECK_EDGE_R ? 0 : overBarge ? BARGE_DECK_Z : WATER_Z;
+  const surface = surfaceAt(r, slew);
   if (cargo === "carried") return surface + CONTAINER_H_M;
   // Empty hook: stops on top of a container sitting under it.
   if (cargo === "deck" && inSector(slew, PICKUP_SLEW) && Math.abs(r - PICKUP_R) < 1.5) return CONTAINER_H_M;
-  if (cargo === "landed" && overBarge && Math.abs(r - LANDING_R) < 1.5) return BARGE_DECK_Z + CONTAINER_H_M;
+  if (cargo === "landed" && inSector(slew, LANDING_SLEW) && Math.abs(r - LANDING_R) < 1.5) return BARGE_DECK_Z + CONTAINER_H_M;
   return surface + 0.3;
 };
+
+// How strongly sheave acceleration drags the load (in/out along the boom and
+// sideways when slewing). Below 1 because the rigging and hook block soak up part of it.
+const LOAD_COUPLING = 0.55;
 
 /** Reference position `delay` seconds ago, linearly interpolated from the 10 Hz history. */
 const sampleHistory = (hist: ShaperSample[], delay: number, dt: number): ShaperSample => {
@@ -133,7 +134,8 @@ const LiveDemo = () => {
     hist: [] as ShaperSample[],
     shaperHalf: 2.2, shaperK: 0.3,
     momTrip: false,
-    swayRad: 0, swayVel: 0,
+    // Pendulum in two planes: in/out along the boom (side view) and sideways (slew).
+    swayRad: 0, swayVel: 0, swaySideRad: 0, swaySideVel: 0,
     prevTipX: TIP0, prevTipVel: 0,
     hookLoadT: 0,
     cargoState: "deck" as "deck" | "carried" | "landed",
@@ -157,7 +159,7 @@ const LiveDemo = () => {
 
   const [render, setRender] = useState(() => ({
     slew: INIT.slew, main: INIT.main, jib: INIT.jib, wire: INIT.wire,
-    swayDeg: 0, deflectDeg: 0, hookLoadT: 0,
+    swayDeg: 0, swaySideDeg: 0, deflectDeg: 0, hookLoadT: 0,
     cargoState: "deck" as "deck" | "carried" | "landed",
     windKt: 18, hydraulicBar: 195,
     outreach: 0, hookZ: 0, swl: SWL_RATED_T,
@@ -169,7 +171,7 @@ const LiveDemo = () => {
   const [trend, setTrend] = useState<TrendPoint[]>(() => {
     const now = Date.now();
     return Array.from({ length: TREND_CAPACITY }, (_, i) => ({
-      t: now - (TREND_CAPACITY - 1 - i) * TICK_MS, load: null, sway: null,
+      t: now - (TREND_CAPACITY - 1 - i) * TICK_MS, load: null, sway: null, swaySide: null,
     }));
   });
 
@@ -343,8 +345,10 @@ const LiveDemo = () => {
       }
       [s.wire, s.wireV] = drive(s.wire, s.wireV, tWire, AXIS_DYN.wire, dt, moveAllowed);
 
-      // 5. Pendulum sway, forced by jib-tip acceleration (in-plane) and
-      //    slew tangential acceleration (injected as equivalent disturbance).
+      // 5. Pendulum sway in two planes.
+      //    In/out: forced by the jib tip accelerating along the boom (luff + knuckle).
+      //    Sideways: forced by the tip accelerating round the slew circle.
+      //    Wind blows outboard; how it splits between the two depends on where the boom points.
       const fk = craneFk(s.main, s.jib);
       const tipVel = (fk.tx - s.prevTipX) / dt;
       const tipAcc = (tipVel - s.prevTipVel) / dt;
@@ -353,18 +357,23 @@ const LiveDemo = () => {
       const slewTangAcc = ((s.slewV - prevSlewV) / dt) * rad(1) * fk.tx; // m/s² at the tip
       const omega2 = omega * omega;
       const windForce = (s.windKt - 18) * 0.0012;
-      const forcing = -(tipAcc * 0.55 + slewTangAcc * 0.45) * Math.cos(s.swayRad) / wireLen;
-      const swayAcc = -omega2 * Math.sin(s.swayRad) - damping * s.swayVel + forcing + windForce;
+      const windAngle = rad(s.slew - LANDING_SLEW);
+      const swayAcc = -omega2 * Math.sin(s.swayRad) - damping * s.swayVel
+        - (tipAcc * LOAD_COUPLING * Math.cos(s.swayRad)) / wireLen + windForce * Math.cos(windAngle);
+      const swaySideAcc = -omega2 * Math.sin(s.swaySideRad) - damping * s.swaySideVel
+        - (slewTangAcc * LOAD_COUPLING * Math.cos(s.swaySideRad)) / wireLen - windForce * Math.sin(windAngle);
       s.swayVel += swayAcc * dt;
       s.swayRad += s.swayVel * dt;
+      s.swaySideVel += swaySideAcc * dt;
+      s.swaySideRad += s.swaySideVel * dt;
       const maxSway = rad(25);
-      if (s.swayRad > maxSway) { s.swayRad = maxSway; s.swayVel = 0; }
-      if (s.swayRad < -maxSway) { s.swayRad = -maxSway; s.swayVel = 0; }
+      if (Math.abs(s.swayRad) > maxSway) { s.swayRad = Math.sign(s.swayRad) * maxSway; s.swayVel = 0; }
+      if (Math.abs(s.swaySideRad) > maxSway) { s.swaySideRad = Math.sign(s.swaySideRad) * maxSway; s.swaySideVel = 0; }
 
       // 6. Hook load: ramps during connect/release, dynamic factor while carried
       if (s.cargoState === "carried") {
         // Dynamic amplification on the load cell — modest, like a real crane
-        const dyn = 1 + Math.abs(s.swayVel) * 0.16 + Math.abs(s.wireV) * 0.05;
+        const dyn = 1 + Math.hypot(s.swayVel, s.swaySideVel) * 0.16 + Math.abs(s.wireV) * 0.05;
         const target = CONTAINER_T * dyn;
         s.hookLoadT += (target - s.hookLoadT) * 0.25 + (Math.random() - 0.5) * 0.04;
       } else if (mode === "auto" && s.autoStep === 2) {
@@ -411,10 +420,11 @@ const LiveDemo = () => {
 
       // 10. Mirror to render state
       const swayDeg = (s.swayRad * 180) / Math.PI;
-      const hookZ = fk.tz - s.wire * Math.cos(s.swayRad);
+      const swaySideDeg = (s.swaySideRad * 180) / Math.PI;
+      const hookZ = fk.tz - s.wire * Math.cos(s.swayRad) * Math.cos(s.swaySideRad);
       setRender({
         slew: s.slew, main: s.main, jib: s.jib, wire: s.wire,
-        swayDeg, deflectDeg, hookLoadT: s.hookLoadT,
+        swayDeg, swaySideDeg, deflectDeg, hookLoadT: s.hookLoadT,
         cargoState: s.cargoState,
         windKt: s.windKt, hydraulicBar: s.hydraulicBar,
         outreach: fk.tx, hookZ, swl: swlAt(fk.tx),
@@ -427,7 +437,12 @@ const LiveDemo = () => {
       // 11. Trend
       const now = Date.now();
       setTrend((prev) => {
-        const next = [...prev, { t: now, load: parseFloat(s.hookLoadT.toFixed(2)), sway: parseFloat(swayDeg.toFixed(2)) }];
+        const next = [...prev, {
+          t: now,
+          load: parseFloat(s.hookLoadT.toFixed(2)),
+          sway: parseFloat(swayDeg.toFixed(2)),
+          swaySide: parseFloat(swaySideDeg.toFixed(2)),
+        }];
         const cutoff = now - TREND_WINDOW_S * 1000;
         while (next.length > 1 && next[0].t < cutoff) next.shift();
         return next;
@@ -447,6 +462,8 @@ const LiveDemo = () => {
 
   // --- Alarms ---
   const momentUtil = render.swl > 0 ? render.hookLoadT / render.swl : 0;
+  // Total swing of the load, whichever way it goes.
+  const swayTotal = Math.hypot(render.swayDeg, render.swaySideDeg);
   const alarms: CraneAlarm[] = useMemo(() => {
     const result: CraneAlarm[] = [];
     const now = Date.now();
@@ -463,18 +480,18 @@ const LiveDemo = () => {
     else if (momentUtil > 0.9) push("warning", "MOM-001", t("liveDemo.alarm.momentHigh"));
     if (render.windKt > 45) push("critical", "WND-002", t("liveDemo.alarm.windCritical"));
     else if (render.windKt > 35) push("warning", "WND-001", t("liveDemo.alarm.windHigh"));
-    if (Math.abs(render.swayDeg) > 10) push("critical", "SWY-002", t("liveDemo.alarm.swayCritical"));
-    else if (Math.abs(render.swayDeg) > 5) push("warning", "SWY-001", t("liveDemo.alarm.swayHigh"));
+    if (swayTotal > 10) push("critical", "SWY-002", t("liveDemo.alarm.swayCritical"));
+    else if (swayTotal > 5) push("warning", "SWY-001", t("liveDemo.alarm.swayHigh"));
     if (render.hydraulicBar < 165) push("warning", "HYD-001", t("liveDemo.alarm.hydraulicLow"));
     else if (render.hydraulicBar > 248) push("warning", "HYD-002", t("liveDemo.alarm.hydraulicHigh"));
-    if (render.cargoState === "carried" && render.hookZ < 1.5 && Math.abs(render.swayDeg) > 6) {
+    if (render.cargoState === "carried" && render.hookZ < 1.5 && swayTotal > 6) {
       push("warning", "COL-001", t("liveDemo.alarm.collisionRisk"));
     }
 
     Object.keys(start).forEach((k) => { if (!seen.has(k)) delete start[k]; });
     const sevRank = { critical: 0, warning: 1, info: 2 };
     return result.sort((a, b) => sevRank[a.severity] - sevRank[b.severity]);
-  }, [render.windKt, render.swayDeg, render.hydraulicBar, render.cargoState, render.hookZ, momentUtil, eStop, t]);
+  }, [render.windKt, swayTotal, render.hydraulicBar, render.cargoState, render.hookZ, momentUtil, eStop, t]);
 
   // --- Handlers ---
   // Bumpless transfer: a mode change never moves the crane by itself. The manual
@@ -503,7 +520,7 @@ const LiveDemo = () => {
     s.refSlew = INIT.slew; s.refSlewV = 0; s.refMain = INIT.main; s.refMainV = 0; s.refJib = INIT.jib; s.refJibV = 0;
     s.hist = []; s.momTrip = false;
     s.prevTipX = TIP0; s.prevTipVel = 0;
-    s.swayRad = 0; s.swayVel = 0;
+    s.swayRad = 0; s.swayVel = 0; s.swaySideRad = 0; s.swaySideVel = 0;
     s.hookLoadT = 0;
     s.cargoState = "deck";
     s.autoStep = 0; s.autoCycleCount = 0; s.stepEntryDist = 1;
@@ -642,6 +659,7 @@ const LiveDemo = () => {
                   jibFoldDeg={render.jib}
                   wireM={render.wire}
                   swayDeg={render.swayDeg}
+                  swaySideDeg={render.swaySideDeg}
                   deflectDeg={render.deflectDeg}
                   cargoState={render.cargoState}
                   hookLoadT={render.hookLoadT}
@@ -729,7 +747,7 @@ const LiveDemo = () => {
             jibFoldDeg={render.jib}
             hydraulicBar={render.hydraulicBar}
             windKt={render.windKt}
-            swayDeg={render.swayDeg}
+            swayDeg={swayTotal}
             slewSector={atPickup ? "pickup" : atLanding ? "landing" : null}
             labels={{
               load: t("liveDemo.gauge.load"),
@@ -764,6 +782,7 @@ const LiveDemo = () => {
                 hookLoadT: render.hookLoadT,
                 swl: render.swl,
                 swayDeg: render.swayDeg,
+                swaySideDeg: render.swaySideDeg,
                 cmdRawSlew: render.cmdRawSlew,
                 wire: render.wire,
                 shaperDelay: render.shaperDelay,
@@ -796,6 +815,7 @@ const LiveDemo = () => {
             labels={{
               load: t("liveDemo.trend.load"),
               sway: t("liveDemo.trend.sway"),
+              swaySide: t("liveDemo.trend.swaySide"),
             }}
           />
         </HMIPanel>

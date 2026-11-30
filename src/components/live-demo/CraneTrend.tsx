@@ -12,13 +12,14 @@ import {
 export interface TrendPoint {
   t: number;        // timestamp ms
   load: number | null;     // tonnes
-  sway: number | null;     // degrees
+  sway: number | null;     // degrees, in/out along the boom
+  swaySide: number | null; // degrees, sideways (slew)
 }
 
 interface CraneTrendProps {
   data: TrendPoint[];
   windowSeconds: number;
-  labels: { load: string; sway: string };
+  labels: { load: string; sway: string; swaySide: string };
 }
 
 const formatClock = (ms: number) => {
@@ -114,6 +115,17 @@ const CraneTrend = ({ data, windowSeconds, labels }: CraneTrendProps) => {
           name={labels.sway}
           stroke="hsl(180, 70%, 55%)"
           strokeWidth={1.4}
+          dot={false}
+          isAnimationActive={false}
+        />
+        <Line
+          yAxisId="sway"
+          type="linear"
+          dataKey="swaySide"
+          name={labels.swaySide}
+          stroke="hsl(270, 70%, 72%)"
+          strokeWidth={1.4}
+          strokeDasharray="4 3"
           dot={false}
           isAnimationActive={false}
         />

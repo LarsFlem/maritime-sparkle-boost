@@ -12,6 +12,7 @@ export interface CranePlcSnapshot {
   hookLoadT: number;
   swl: number;
   swayDeg: number;
+  swaySideDeg: number;
   cmdRawSlew: number;
   wire: number;
   /** Input-shaper delay (half damped sway period), 0 when shaping is off */
@@ -102,7 +103,12 @@ const CranePlcView = ({ snap, hint }: CranePlcViewProps) => {
     st("ELSE", { active: !shaping }),
     st("  rSlewSet := fbProfile.rPos;", { active: !shaping }),
     st("END_IF"),
-    st("(* measured sway angle *)", { watch: [{ label: "sway", value: `${snap.swayDeg >= 0 ? "+" : ""}${fmt(snap.swayDeg)}°` }] }),
+    st("(* measured sway: in/out along the boom, and sideways *)", {
+      watch: [
+        { label: "in/out", value: `${snap.swayDeg >= 0 ? "+" : ""}${fmt(snap.swayDeg)}°` },
+        { label: "side", value: `${snap.swaySideDeg >= 0 ? "+" : ""}${fmt(snap.swaySideDeg)}°` },
+      ],
+    }),
   ];
 
   const momLines: CodeLine[] = [

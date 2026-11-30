@@ -9,6 +9,7 @@ interface CraneTelemetryProps {
   jibFoldDeg: number;
   hydraulicBar: number;
   windKt: number;
+  /** Total load swing, in/out and sideways combined (deg) */
   swayDeg: number;
   slewSector: "pickup" | "landing" | null;
   labels: {
@@ -63,7 +64,7 @@ const CraneTelemetry = ({
   const utilPct = swlT > 0 ? (hookLoadT / swlT) * 100 : 0;
   const loadColor = utilPct > 95 ? "hsl(0, 70%, 55%)" : utilPct > 80 ? "hsl(38, 85%, 60%)" : "hsl(38, 85%, 65%)";
   const hydColor = hydraulicBar > 240 || hydraulicBar < 165 ? "hsl(38, 85%, 60%)" : "hsl(195, 90%, 60%)";
-  const swayColor = Math.abs(swayDeg) > 5 ? "hsl(38, 85%, 60%)" : "hsl(180, 70%, 55%)";
+  const swayColor = swayDeg > 5 ? "hsl(38, 85%, 60%)" : "hsl(180, 70%, 55%)";
 
   return (
     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
@@ -98,7 +99,7 @@ const CraneTelemetry = ({
         label={labels.windSway}
         value={`${windKt.toFixed(0)} kt`}
         color={swayColor}
-        sub={`${swayDeg >= 0 ? "+" : ""}${swayDeg.toFixed(1)}° sway`}
+        sub={`${swayDeg.toFixed(1)}° sway`}
       />
     </div>
   );
