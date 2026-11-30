@@ -58,15 +58,23 @@ const FlowLine = ({
   );
 };
 
-/** Marine breaker symbol: hinged blade, closed = inline, open = swung out. */
+/**
+ * Circuit breaker, IEC 60617 style: hinged blade with a cross on the fixed
+ * contact. Drawn vertically, the blade swings open to the left, which keeps
+ * it clear of the status lamp on the right.
+ */
 const Breaker = ({
   x, y, closed, color,
 }: { x: number; y: number; closed: boolean; color: string }) => {
   const half = 13;
+  const cross = 3.5;
   return (
     <g>
-      {/* Terminals */}
-      <circle cx={x} cy={y - half} r={2.5} fill={color} />
+      {/* Fixed contact with the breaker cross, and the pivot terminal */}
+      <line x1={x - cross} y1={y - half - cross} x2={x + cross} y2={y - half + cross}
+        stroke={color} strokeWidth={1.5} strokeLinecap="round" />
+      <line x1={x - cross} y1={y - half + cross} x2={x + cross} y2={y - half - cross}
+        stroke={color} strokeWidth={1.5} strokeLinecap="round" />
       <circle cx={x} cy={y + half} r={2.5} fill={color} />
       {/* Blade — pivots at lower terminal */}
       <line
@@ -74,7 +82,7 @@ const Breaker = ({
         stroke={color} strokeWidth={2} strokeLinecap="round"
         style={{
           transformOrigin: `${x}px ${y + half}px`,
-          transform: closed ? "rotate(0deg)" : "rotate(38deg)",
+          transform: closed ? "rotate(0deg)" : "rotate(-38deg)",
           transition: "transform 0.35s cubic-bezier(0.4, 0, 0.2, 1)",
         }}
       />
