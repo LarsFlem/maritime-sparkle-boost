@@ -75,6 +75,8 @@ interface CraneSequencePanelProps {
     modeManual: string;
     modeSemi: string;
     modeAuto: string;
+    /** How to drive with keyboard / controller, shown above the sliders */
+    controlsHelp?: string;
     targetSlew: string;
     targetMain: string;
     targetJib: string;
@@ -200,6 +202,11 @@ const CraneSequencePanel = ({
       {/* Manual / Semi-Auto sliders */}
       {mode !== "auto" && (
         <div className="space-y-3">
+          {labels.controlsHelp && (
+            <p className="rounded border border-sky-400/25 bg-sky-400/5 px-2 py-1.5 font-mono text-[9px] leading-relaxed text-sky-200/80">
+              {labels.controlsHelp}
+            </p>
+          )}
           <AxisSlider
             label={labels.targetSlew} value={cmdSlew} unit="°" range={slewRange} step={1}
             onChange={onCmdSlewChange} disabled={eStop}

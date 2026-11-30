@@ -12,6 +12,8 @@ export interface LeaderboardEntry {
   mode: "manual" | "semi";
   /** Distance from the centre of the landing zone (m) */
   offset: number;
+  /** The PLC's time for the same lift, if it was raced */
+  par?: number | null;
   date: number;
 }
 
@@ -19,6 +21,7 @@ export const PENALTY_S = 5;
 export const BOARD_SIZE = 10;
 const BOARD_KEY = "crane-leaderboard-v1";
 const NAME_KEY = "crane-player-name";
+const GHOST_KEY = "crane-show-ghost";
 
 export const loadBoard = (): LeaderboardEntry[] => {
   try {
@@ -48,4 +51,13 @@ export const loadName = (): string => {
 };
 export const saveName = (name: string) => {
   try { localStorage.setItem(NAME_KEY, name); } catch { /* ignore */ }
+};
+
+export const beatThePlc = (e: Pick<LeaderboardEntry, "total" | "par">) => e.par != null && e.total < e.par;
+
+export const loadGhostPref = (): boolean => {
+  try { return localStorage.getItem(GHOST_KEY) !== "0"; } catch { return true; }
+};
+export const saveGhostPref = (on: boolean) => {
+  try { localStorage.setItem(GHOST_KEY, on ? "1" : "0"); } catch { /* ignore */ }
 };

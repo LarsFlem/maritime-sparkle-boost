@@ -20,6 +20,7 @@ import {
   DECK_CARGO,
   type PlanRect,
 } from "./craneModel";
+import type { GhostFrame } from "./craneSim";
 
 export interface CraneScene3DProps {
   slewDeg: number;
@@ -41,15 +42,17 @@ export interface CraneScene3DProps {
   hitFlash: boolean;
   /** Carried container vs the landing zone */
   zoneState: "none" | "partial" | "inside";
-  run: { active: boolean; elapsed: number; hits: number };
-  /** Finished run to announce, if any */
-  result: { total: number; hits: number; rank: number } | null;
+  run: { active: boolean; elapsed: number; hits: number; par: number | null; rival: { name: string; time: number } | null };
+  /** Finished run to announce, if any, with a line comparing it to the PLC */
+  result: { total: number; hits: number; rank: number; note: string | null } | null;
+  /** The PLC's ghost crane doing the same lift, if shown */
+  ghost: GhostFrame | null;
   hookLoadT: number;
   windKt: number;
   running: boolean;
   eStop: boolean;
   modeLabel: string;
-  labels: { dragHint: string; resetView: string; time: string; hits: string; landed: string };
+  labels: { dragHint: string; resetView: string; time: string; hits: string; landed: string; plc: string; rival: string };
 }
 
 // World frame (metres): x = forward, y = up, z = starboard. The crane
@@ -67,6 +70,7 @@ const rectCentre = (r: PlanRect) => ({ u: (r.u0 + r.u1) / 2, v: (r.v0 + r.v1) / 
 const TARGET = toWorld(9, -3, 1);
 const CAM_POS = TARGET.clone().add(new THREE.Vector3(-34, 41, 44));
 
+const GHOST = "#7dd3fc";
 const COLORS = {
   sky: "#0a1322",
   water: "#0d2742",
@@ -127,15 +131,18 @@ const HydraulicCylinder = ({ groupRef }: { groupRef: MutableRefObject<THREE.Grou
   </group>
 );
 
-const Container = ({ position, color = COLORS.container, edge = COLORS.containerEdge }: {
+const GhostMaterial = () => <meshBasicMaterial color={GHOST} transparent opacity={0.14} depthWrite={false} />;
+
+const Container = ({ position, color = COLORS.container, edge = COLORS.containerEdge, ghost = false }: {
   position?: [number, number, number];
   color?: string;
   edge?: string;
+  ghost?: boolean;
 }) => (
-  <mesh position={position} castShadow receiveShadow>
+  <mesh position={position} castShadow={!ghost} receiveShadow={!ghost}>
     <boxGeometry args={[CONT.l, CONT.h, CONT.w]} />
-    <meshStandardMaterial color={color} metalness={0.3} roughness={0.6} />
-    <Edges color={edge} />
+    {ghost ? <GhostMaterial /> : <meshStandardMaterial color={color} metalness={0.3} roughness={0.6} />}
+    <Edges color={ghost ? GHOST : edge} />
   </mesh>
 );
 
@@ -263,7 +270,7 @@ const POSE_KEYS: (keyof Pose)[] = ["slewDeg", "mainDeg", "jibFoldDeg", "wireM", 
  * The crane itself. The simulation updates at 10 Hz; here every frame eases
  * towards the latest pose so the motion looks continuous.
  */
-const Crane = ({ poseRef, cargoState, cargoAt, hookLoadT, eStop, hitFlash }: {
+const Crane = ({ poseRef, cargoState, cargoAt, hookLoadT, eStop, hitFlash, ghost = false }: {
   poseRef: MutableRefObject<Pose>;
   cargoState: CraneScene3DProps["cargoState"];
   /** Resting container: plan centre and bottom height */
@@ -271,6 +278,8 @@ const Crane = ({ poseRef, cargoState, cargoAt, hookLoadT, eStop, hitFlash }: {
   hookLoadT: number;
   eStop: boolean;
   hitFlash: boolean;
+  /** Draw as the translucent PLC ghost: outlines only, no pedestal, labels or shadows */
+  ghost?: boolean;
 }) => {
   const shown = useRef<Pose | null>(null);
   const slewRef = useRef<THREE.Group>(null);
@@ -324,13 +333,15 @@ const Crane = ({ poseRef, cargoState, cargoAt, hookLoadT, eStop, hitFlash }: {
     }
   });
 
-  const boomMat = <meshStandardMaterial color={COLORS.crane} metalness={0.35} roughness={0.45} />;
-  const jointMat = <meshStandardMaterial color={COLORS.craneDark} metalness={0.5} roughness={0.4} />;
+  const boomMat = ghost ? <GhostMaterial /> : <meshStandardMaterial color={COLORS.crane} metalness={0.35} roughness={0.45} />;
+  const jointMat = ghost ? <GhostMaterial /> : <meshStandardMaterial color={COLORS.craneDark} metalness={0.5} roughness={0.4} />;
+  const outline = ghost ? <Edges color={GHOST} /> : null;
   const carried = cargoState === "carried";
 
   return (
     <group>
       {/* Pedestal and slewing ring (fixed to the deck) */}
+      {!ghost && <>
       <mesh position={[0, 1.3, 0]} castShadow receiveShadow>
         <cylinderGeometry args={[1.2, 1.5, 2.6, 24]} />
         <meshStandardMaterial color={COLORS.craneDark} metalness={0.4} roughness={0.5} />
@@ -339,15 +350,18 @@ const Crane = ({ poseRef, cargoState, cargoAt, hookLoadT, eStop, hitFlash }: {
         <cylinderGeometry args={[1.6, 1.6, 0.3, 28]} />
         <meshStandardMaterial color="#475569" metalness={0.7} roughness={0.35} />
       </mesh>
+      </>}
 
       {/* Everything above the ring turns with the slew */}
       <group ref={slewRef}>
         {/* Crane house with counterweight behind the boom foot */}
-        <mesh position={[-0.7, 3.8, 0]} castShadow receiveShadow>
+        <mesh position={[-0.7, 3.8, 0]} castShadow={!ghost} receiveShadow={!ghost}>
           <boxGeometry args={[3.4, 1.9, 2.4]} />
           {boomMat}
+          {outline}
         </mesh>
         {/* Operator cabin on the side, window towards the hook */}
+        {!ghost && <>
         <mesh position={[0.4, 3.9, 1.9]} castShadow>
           <boxGeometry args={[1.6, 1.8, 1.3]} />
           <meshStandardMaterial color="#e2e8f0" roughness={0.5} />
@@ -356,22 +370,25 @@ const Crane = ({ poseRef, cargoState, cargoAt, hookLoadT, eStop, hitFlash }: {
           <boxGeometry args={[0.03, 0.9, 1.1]} />
           <meshStandardMaterial color="#0f2a44" emissive="#2a8fd0" emissiveIntensity={0.6} />
         </mesh>
+        </>}
 
         {/* Main boom and jib (unit-length boxes stretched between the joints) */}
         <group ref={mainRef}>
-          <mesh castShadow>
+          <mesh castShadow={!ghost}>
             <boxGeometry args={[1, 1.05, 0.95]} />
             {boomMat}
+            {outline}
           </mesh>
         </group>
         <group ref={jibRef}>
-          <mesh castShadow>
+          <mesh castShadow={!ghost}>
             <boxGeometry args={[1, 0.8, 0.75]} />
             {boomMat}
+            {outline}
           </mesh>
         </group>
-        <HydraulicCylinder groupRef={luffRef} />
-        <HydraulicCylinder groupRef={foldRef} />
+        {!ghost && <HydraulicCylinder groupRef={luffRef} />}
+        {!ghost && <HydraulicCylinder groupRef={foldRef} />}
 
         {/* Joints */}
         <mesh position={[0, PIVOT_Z, 0]} rotation={[Math.PI / 2, 0, 0]}>
@@ -393,18 +410,20 @@ const Crane = ({ poseRef, cargoState, cargoAt, hookLoadT, eStop, hitFlash }: {
       </group>
 
       {/* Wire */}
-      <mesh ref={wireRef} castShadow>
+      <mesh ref={wireRef} castShadow={!ghost}>
         <cylinderGeometry args={[0.06, 0.06, 1, 6]} />
-        <meshStandardMaterial color={eStop ? "#f87171" : "#9fe7e7"} metalness={0.6} roughness={0.3} />
+        {ghost
+          ? <meshBasicMaterial color={GHOST} transparent opacity={0.5} />
+          : <meshStandardMaterial color={eStop ? "#f87171" : "#9fe7e7"} metalness={0.6} roughness={0.3} />}
       </mesh>
 
       {/* Hook block; a carried container hangs from it on four slings. The group's
           origin is the hook point — the container's top when it is attached. */}
       <group ref={hookRef}>
-        <mesh position={[0, 0.55, 0]} castShadow>
+        <mesh position={[0, 0.55, 0]} castShadow={!ghost}>
           <boxGeometry args={[0.9, 1.1, 0.7]} />
-          <meshStandardMaterial color="#334155" metalness={0.6} roughness={0.35} />
-          <Edges color={COLORS.crane} />
+          {ghost ? <GhostMaterial /> : <meshStandardMaterial color="#334155" metalness={0.6} roughness={0.35} />}
+          <Edges color={ghost ? GHOST : COLORS.crane} />
         </mesh>
         {carried && (
           <>
@@ -412,11 +431,12 @@ const Crane = ({ poseRef, cargoState, cargoAt, hookLoadT, eStop, hitFlash }: {
               position={[0, -CONT.h / 2, 0]}
               color={hitFlash ? COLORS.hit : COLORS.container}
               edge={hitFlash ? "#fecaca" : COLORS.containerEdge}
+              ghost={ghost}
             />
             {[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sz]) => (
               <Sling key={`${sx}${sz}`} to={[sx * (CONT.l / 2 - 0.2), 0, sz * (CONT.w / 2 - 0.15)]} />
             ))}
-            {hookLoadT > 0.2 && (
+            {!ghost && hookLoadT > 0.2 && (
               <Html position={[0, 2.2, 0]} center zIndexRange={[10, 0]} style={{ pointerEvents: "none" }}>
                 <span className="font-mono text-[10px] text-amber-300 tabular-nums whitespace-nowrap drop-shadow">
                   {hookLoadT.toFixed(1)} t
@@ -428,8 +448,8 @@ const Crane = ({ poseRef, cargoState, cargoAt, hookLoadT, eStop, hitFlash }: {
       </group>
 
       {/* The container where it was set down — no snapping */}
-      {cargoState !== "carried" && (
-        <Container position={toWorld(cargoAt.u, cargoAt.v, cargoAt.z + CONT.h / 2).toArray()} />
+      {cargoState !== "carried" && (!ghost || cargoState === "landed") && (
+        <Container position={toWorld(cargoAt.u, cargoAt.v, cargoAt.z + CONT.h / 2).toArray()} ghost={ghost} />
       )}
     </group>
   );
@@ -465,11 +485,13 @@ const CameraReset = ({ resetKey, controlsRef }: {
 
 const CraneScene3D = (props: CraneScene3DProps) => {
   const {
-    cargoState, cargoU, cargoV, cargoZ, hitFlash, zoneState, run, result,
+    cargoState, cargoU, cargoV, cargoZ, hitFlash, zoneState, run, result, ghost,
     hookLoadT, eStop, running, modeLabel, labels, slewDeg, windKt,
   } = props;
   const poseRef = useRef<Pose>(props);
   poseRef.current = props;
+  const ghostPoseRef = useRef<Pose>(ghost ?? props);
+  if (ghost) ghostPoseRef.current = ghost;
   const controlsRef = useRef<ElementRef<typeof OrbitControls> | null>(null);
   const [resetKey, setResetKey] = useState(0);
   // Drag-to-rotate only with a mouse: on touch screens it would trap page scrolling.
@@ -526,6 +548,17 @@ const CraneScene3D = (props: CraneScene3DProps) => {
           eStop={eStop}
           hitFlash={hitFlash}
         />
+        {ghost && (
+          <Crane
+            ghost
+            poseRef={ghostPoseRef}
+            cargoState={ghost.cargoState}
+            cargoAt={{ u: ghost.cargoU, v: ghost.cargoV, z: ghost.cargoZ }}
+            hookLoadT={0}
+            eStop={false}
+            hitFlash={false}
+          />
+        )}
         {canOrbit && (
           <OrbitControls
             ref={controlsRef}
@@ -562,6 +595,16 @@ const CraneScene3D = (props: CraneScene3DProps) => {
           <span className={`ml-3 ${run.hits > 0 ? "text-red-400" : "text-muted-foreground"}`}>
             {labels.hits} <span className="tabular-nums">{run.hits}</span>
           </span>
+          {run.par !== null && (
+            <span className={`ml-3 ${run.elapsed > run.par ? "text-red-400" : "text-sky-300"}`}>
+              {labels.plc} <span className="tabular-nums">{run.par.toFixed(1)} s</span>
+            </span>
+          )}
+          {run.rival && (
+            <span className="ml-3 text-fuchsia-300">
+              {labels.rival} {run.rival.name} <span className="tabular-nums">{run.rival.time.toFixed(1)} s</span>
+            </span>
+          )}
         </div>
       )}
       {result && (
@@ -569,19 +612,20 @@ const CraneScene3D = (props: CraneScene3DProps) => {
           <div className="text-[10px] uppercase tracking-[0.25em] text-emerald-300">{labels.landed}</div>
           <div className="text-2xl font-semibold tabular-nums text-foreground">{result.total.toFixed(1)} s</div>
           {result.rank > 0 && <div className="text-xs text-amber-300">#{result.rank}</div>}
+          {result.note && <div className="mt-0.5 text-xs text-sky-300">{result.note}</div>}
         </div>
       )}
       {hitFlash && <div className="pointer-events-none absolute inset-0 rounded ring-4 ring-inset ring-red-500/60" />}
 
       {canOrbit && (
         <>
-          <div className="pointer-events-none absolute bottom-2 left-2 font-mono text-[10px] text-muted-foreground/80">
+          <div className="pointer-events-none absolute left-2 top-[4.6rem] font-mono text-[10px] text-muted-foreground/70 sm:top-[5.2rem]">
             {labels.dragHint}
           </div>
           <button
             type="button"
             onClick={() => setResetKey((k) => k + 1)}
-            className="absolute bottom-2 right-2 rounded border border-border/50 bg-background/70 p-1.5 text-muted-foreground hover:text-foreground"
+            className="absolute right-2 top-12 rounded border border-border/50 bg-background/70 p-1.5 text-muted-foreground hover:text-foreground"
             aria-label={labels.resetView}
             title={labels.resetView}
           >

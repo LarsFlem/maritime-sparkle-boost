@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
-import { Flag, Timer, Trophy, Trash2 } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Bot, Download, Flag, Linkedin, Share2, Target, Timer, Trophy, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { LeaderboardEntry } from "./craneLeaderboard";
+import { beatThePlc, type LeaderboardEntry } from "./craneLeaderboard";
+import type { Rival } from "./craneShare";
 
 interface CraneChallengeProps {
   mode: "manual" | "semi" | "auto";
@@ -13,6 +15,14 @@ interface CraneChallengeProps {
   onNewRound: () => void;
   onClearBoard: () => void;
   penaltyS: number;
+  /** Race the PLC's ghost crane */
+  ghostOn: boolean;
+  onGhostChange: (on: boolean) => void;
+  /** Time someone dared this visitor to beat, from a shared link */
+  rival: Rival | null;
+  /** How the last run compared with the PLC */
+  plcNote: string | null;
+  share: { onShare: () => void; onLinkedIn: () => void; onDownload: () => void; message: string | null };
   t: (key: string) => string;
 }
 
@@ -22,7 +32,8 @@ const secs = (s: number) => `${s.toFixed(1)} s`;
 
 /** Timed pickup-to-landing challenge with a leaderboard kept in this browser. */
 const CraneChallenge = ({
-  mode, run, lastResult, board, playerName, onNameChange, onNewRound, onClearBoard, penaltyS, t,
+  mode, run, lastResult, board, playerName, onNameChange, onNewRound, onClearBoard, penaltyS,
+  ghostOn, onGhostChange, rival, plcNote, share, t,
 }: CraneChallengeProps) => {
   const [confirmClear, setConfirmClear] = useState(false);
   useEffect(() => {
@@ -60,9 +71,39 @@ const CraneChallenge = ({
             offset: lastResult.offset.toFixed(1),
           })}
         </div>
+        {plcNote && (
+          <div className={beatThePlc(lastResult) ? "text-emerald-300" : "text-sky-300"}>
+            <Bot className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />{plcNote}
+          </div>
+        )}
+        {rival && (
+          <div className="text-fuchsia-300">
+            {fill(t(lastResult.total < rival.time ? "liveDemo.game.rivalBeaten" : "liveDemo.game.rivalMissed"), { name: rival.name })}
+          </div>
+        )}
         <div className="text-amber-300">
           {lastResult.rank > 0 ? fill(t("liveDemo.game.place"), { n: lastResult.rank }) : t("liveDemo.game.notPlaced")}
         </div>
+        {/* Share and get in touch */}
+        <div className="flex flex-wrap gap-1.5 pt-2">
+          <Button type="button" size="sm" variant="ghost" onClick={share.onShare}
+            className="h-8 border border-sky-400/40 bg-sky-400/10 font-mono text-[10px] uppercase tracking-wider text-sky-200 hover:bg-sky-400/20">
+            <Share2 className="mr-1.5 h-3.5 w-3.5" />{t("liveDemo.game.share")}
+          </Button>
+          <Button type="button" size="sm" variant="ghost" onClick={share.onLinkedIn}
+            className="h-8 border border-sky-400/40 bg-sky-400/10 font-mono text-[10px] uppercase tracking-wider text-sky-200 hover:bg-sky-400/20">
+            <Linkedin className="mr-1.5 h-3.5 w-3.5" />LinkedIn
+          </Button>
+          <Button type="button" size="sm" variant="ghost" onClick={share.onDownload}
+            className="h-8 border border-sky-400/40 bg-sky-400/10 font-mono text-[10px] uppercase tracking-wider text-sky-200 hover:bg-sky-400/20">
+            <Download className="mr-1.5 h-3.5 w-3.5" />{t("liveDemo.game.card")}
+          </Button>
+        </div>
+        {share.message && <div className="text-emerald-300" role="status">{share.message}</div>}
+        <Link to="/" state={{ scrollTo: "contact" }}
+          className="mt-2 block rounded border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-amber-200 hover:bg-amber-400/20">
+          {t("liveDemo.game.cta")} →
+        </Link>
       </div>
     );
   } else {
@@ -77,6 +118,12 @@ const CraneChallenge = ({
     <div className="grid grid-cols-1 gap-5 font-mono text-xs lg:grid-cols-5">
       {/* Rules, clock, name */}
       <div className="space-y-4 lg:col-span-2">
+        {rival && (
+          <div className="flex items-start gap-2 rounded border border-fuchsia-400/40 bg-fuchsia-400/10 p-3 text-fuchsia-200">
+            <Target className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{fill(t("liveDemo.game.rivalDare"), { name: rival.name, time: rival.time.toFixed(1) })}</span>
+          </div>
+        )}
         <p className="leading-relaxed text-muted-foreground">
           {fill(t("liveDemo.game.rules"), { s: penaltyS })}
         </p>
@@ -103,6 +150,11 @@ const CraneChallenge = ({
             {t("liveDemo.game.newRound")}
           </Button>
         </div>
+        <label className="flex cursor-pointer items-center gap-2 text-muted-foreground">
+          <input type="checkbox" checked={ghostOn} onChange={(e) => onGhostChange(e.target.checked)} className="accent-sky-400" />
+          <Bot className="h-3.5 w-3.5 text-sky-300" />
+          {t("liveDemo.game.ghostToggle")}
+        </label>
       </div>
 
       {/* Leaderboard */}
@@ -149,7 +201,12 @@ const CraneChallenge = ({
                     className={`border-b border-border/20 ${e.id === lastResult?.id ? "bg-amber-400/10 text-amber-200" : ""}`}
                   >
                     <td className="py-1.5 pr-2 tabular-nums text-muted-foreground">{i + 1}</td>
-                    <td className="max-w-[9rem] truncate py-1.5 pr-2">{e.name}</td>
+                    <td className="max-w-[9rem] truncate py-1.5 pr-2">
+                      {e.name}
+                      {beatThePlc(e) && (
+                        <Bot className="ml-1 inline h-3.5 w-3.5 align-[-2px] text-emerald-300" aria-label={t("liveDemo.game.beatPlcShort")} />
+                      )}
+                    </td>
                     <td className="py-1.5 pr-2 text-right tabular-nums">{secs(e.total)}</td>
                     <td className={`py-1.5 pr-2 text-right tabular-nums ${e.hits > 0 ? "text-red-400" : "text-muted-foreground"}`}>{e.hits}</td>
                     <td className="py-1.5 pr-2 text-muted-foreground">
