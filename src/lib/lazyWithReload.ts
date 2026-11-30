@@ -5,7 +5,7 @@ import { lazy, type ComponentType } from "react";
 // that no longer exist, and the import fails. Reload once to pick up the new
 // index.html; the session flag stops a genuinely broken chunk from looping.
 const RELOAD_FLAG = "chunk-reload-attempted";
-export const lazyWithReload = (load: () => Promise<{ default: ComponentType }>) =>
+export const lazyWithReload = <P extends object = object>(load: () => Promise<{ default: ComponentType<P> }>) =>
   lazy(() =>
     load().then(
       (module) => {

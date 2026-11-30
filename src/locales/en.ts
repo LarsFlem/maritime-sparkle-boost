@@ -372,6 +372,9 @@ export default {
   'liveDemo.kpi.cycles': 'Cycles',
 
   'liveDemo.scene.title': 'Crane Operations View',
+  'liveDemo.scene.dragHint': 'Drag to rotate the view',
+  'liveDemo.scene.resetView': 'Back to the default view',
+  'liveDemo.scene.loading': 'Loading 3D view …',
   'liveDemo.controls.title': 'Crane Controls',
   'liveDemo.telemetry.title': 'Live Telemetry',
   'liveDemo.trend.title': 'Load & Sway Trend (60 s)',

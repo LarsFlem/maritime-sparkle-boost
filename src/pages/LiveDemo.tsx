@@ -1,10 +1,11 @@
-import { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { useState, useEffect, useRef, useMemo, useCallback, Suspense } from "react";
 import { Radio } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import Navbar from "@/components/Navbar";
 import HMIPanel from "@/components/hmi/HMIPanel";
 import StatusIndicator from "@/components/hmi/StatusIndicator";
 import CraneScene from "@/components/live-demo/CraneScene";
+import { lazyWithReload } from "@/lib/lazyWithReload";
 import CraneSequencePanel, { CraneMode, SequenceStep } from "@/components/live-demo/CraneSequencePanel";
 import CraneTelemetry from "@/components/live-demo/CraneTelemetry";
 import CraneTrend, { TrendPoint } from "@/components/live-demo/CraneTrend";
@@ -118,6 +119,18 @@ const drive = (
   return [pos + newVel * dt, newVel];
 };
 
+// The 3D view pulls in three.js, so it loads on demand. Browsers without WebGL
+// keep the flat side view.
+const CraneScene3D = lazyWithReload(() => import("@/components/live-demo/CraneScene3D"));
+const hasWebGL = () => {
+  try {
+    const c = document.createElement("canvas");
+    return !!(c.getContext("webgl2") || c.getContext("webgl"));
+  } catch {
+    return false;
+  }
+};
+
 const STEP_IDS = ["position", "lower", "connect", "hoist", "slewBarge", "land", "release"] as const;
 
 const LiveDemo = () => {
@@ -146,6 +159,7 @@ const LiveDemo = () => {
     waterPhase: 0,
   });
 
+  const [webgl] = useState(hasWebGL);
   const [mode, setMode] = useState<CraneMode>("auto");
   const [running, setRunning] = useState(false);
   const [eStop, setEStop] = useState(false);
@@ -652,23 +666,50 @@ const LiveDemo = () => {
             glowColor={eStop ? "hsl(0, 70%, 60%)" : undefined}
           >
             <div className="relative w-full overflow-hidden rounded border border-border/30 bg-background">
-              <div className="aspect-[16/9]">
-                <CraneScene
-                  slewDeg={render.slew}
-                  mainDeg={render.main}
-                  jibFoldDeg={render.jib}
-                  wireM={render.wire}
-                  swayDeg={render.swayDeg}
-                  swaySideDeg={render.swaySideDeg}
-                  deflectDeg={render.deflectDeg}
-                  cargoState={render.cargoState}
-                  hookLoadT={render.hookLoadT}
-                  windKt={render.windKt}
-                  running={running}
-                  eStop={eStop}
-                  waterPhase={render.waterPhase}
-                  modeLabel={modeLabel}
-                />
+              <div className={webgl ? "aspect-[4/3] sm:aspect-[16/9]" : "aspect-[16/9]"}>
+                {webgl ? (
+                  <Suspense
+                    fallback={
+                      <div className="flex h-full items-center justify-center font-mono text-xs text-muted-foreground">
+                        {t("liveDemo.scene.loading")}
+                      </div>
+                    }
+                  >
+                    <CraneScene3D
+                      slewDeg={render.slew}
+                      mainDeg={render.main}
+                      jibFoldDeg={render.jib}
+                      wireM={render.wire}
+                      swayDeg={render.swayDeg}
+                      swaySideDeg={render.swaySideDeg}
+                      deflectDeg={render.deflectDeg}
+                      cargoState={render.cargoState}
+                      hookLoadT={render.hookLoadT}
+                      windKt={render.windKt}
+                      running={running}
+                      eStop={eStop}
+                      modeLabel={modeLabel}
+                      labels={{ dragHint: t("liveDemo.scene.dragHint"), resetView: t("liveDemo.scene.resetView") }}
+                    />
+                  </Suspense>
+                ) : (
+                  <CraneScene
+                    slewDeg={render.slew}
+                    mainDeg={render.main}
+                    jibFoldDeg={render.jib}
+                    wireM={render.wire}
+                    swayDeg={render.swayDeg}
+                    swaySideDeg={render.swaySideDeg}
+                    deflectDeg={render.deflectDeg}
+                    cargoState={render.cargoState}
+                    hookLoadT={render.hookLoadT}
+                    windKt={render.windKt}
+                    running={running}
+                    eStop={eStop}
+                    waterPhase={render.waterPhase}
+                    modeLabel={modeLabel}
+                  />
+                )}
               </div>
             </div>
           </HMIPanel>

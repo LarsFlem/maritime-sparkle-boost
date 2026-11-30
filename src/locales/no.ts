@@ -26,6 +26,9 @@ export default {
   'liveDemo.kpi.cycles': 'Sykluser',
 
   'liveDemo.scene.title': 'Kranoperasjonsvisning',
+  'liveDemo.scene.dragHint': 'Dra for å rotere visningen',
+  'liveDemo.scene.resetView': 'Tilbake til standardvisning',
+  'liveDemo.scene.loading': 'Laster 3D-visning …',
   'liveDemo.controls.title': 'Kranstyring',
   'liveDemo.telemetry.title': 'Live telemetri',
   'liveDemo.trend.title': 'Last & pendel-trend (60 s)',
