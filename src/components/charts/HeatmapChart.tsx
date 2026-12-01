@@ -1,3 +1,4 @@
+import { useLanguage } from '@/contexts/LanguageContext';
 import type { DataRow } from "./types";
 import { useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -11,9 +12,12 @@ interface HeatmapChartProps {
 }
 
 export default function HeatmapChart({ data, title, metric, unit = '' }: HeatmapChartProps) {
+  const { language } = useLanguage();
   const heatmapData = useMemo(() => {
     // Group data by day of week and simulate hourly distribution
-    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    // Short weekday names in the page language, Monday first (30 Nov 2026 is a Monday)
+    const fmt = new Intl.DateTimeFormat(language === 'no' ? 'nb-NO' : 'en-GB', { weekday: 'short' });
+    const days = Array.from({ length: 7 }, (_, i) => fmt.format(new Date(2026, 10, 30 + i)));
     const hours = Array.from({ length: 24 }, (_, i) => i);
     
     const grid: { day: string; hour: number; value: number }[] = [];
@@ -38,7 +42,7 @@ export default function HeatmapChart({ data, title, metric, unit = '' }: Heatmap
     const max = Math.max(...values);
 
     return { grid, days, hours, min, max };
-  }, [data, metric]);
+  }, [data, metric, language]);
 
   const getColor = (value: number) => {
     const t = heatmapData.max !== heatmapData.min 

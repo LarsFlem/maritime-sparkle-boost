@@ -10,13 +10,16 @@ export type AmsAlarmState = "activeUnack" | "activeAck" | "clearedUnack";
 export interface AmsAlarm {
   id: string;
   tag: string;
-  text: string;
+  /** Translation key; the text is looked up when shown, so it follows a language switch */
+  textKey: string;
   severity: "alarm" | "warning";
   state: AmsAlarmState;
   ts: number;
 }
 
 interface AmsAlarmListProps {
+  /** Looks up an alarm text in the page language */
+  translate: (key: string) => string;
   alarms: AmsAlarm[];
   hornActive: boolean;
   onAckAll: () => void;
@@ -36,7 +39,7 @@ const fmtClock = (ms: number) => {
   return `${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}:${d.getSeconds().toString().padStart(2, "0")}`;
 };
 
-const AmsAlarmList = ({ alarms, hornActive, onAckAll, onSilence, labels }: AmsAlarmListProps) => {
+const AmsAlarmList = ({ alarms, translate, hornActive, onAckAll, onSilence, labels }: AmsAlarmListProps) => {
   const anyUnack = alarms.some((a) => a.state !== "activeAck");
 
   return (
@@ -104,7 +107,7 @@ const AmsAlarmList = ({ alarms, hornActive, onAckAll, onSilence, labels }: AmsAl
                     {stateLabel}
                   </span>
                 </div>
-                <p className="font-mono text-[9.5px] text-muted-foreground leading-tight">{a.text}</p>
+                <p className="font-mono text-[9.5px] text-muted-foreground leading-tight">{translate(a.textKey)}</p>
               </div>
             </div>
           );

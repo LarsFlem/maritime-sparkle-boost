@@ -94,7 +94,7 @@ export default function AdvancedFilters({ filters, onFiltersChange }: AdvancedFi
                 <SelectItem value="7">{t('da.filters.last7')}</SelectItem>
                 <SelectItem value="30">{t('da.filters.last30')}</SelectItem>
                 <SelectItem value="90">{t('da.filters.last90')}</SelectItem>
-                <SelectItem value="365">Last Year</SelectItem>
+                <SelectItem value="365">{t('da.filters.lastYear')}</SelectItem>
               </SelectContent>
             </Select>
           </div>

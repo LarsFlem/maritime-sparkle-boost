@@ -201,7 +201,7 @@ const EngineRoom = () => {
         const active = conditions[def.id];
         const idx = list.findIndex((a) => a.id === def.id);
         if (active && idx === -1) {
-          list.unshift({ id: def.id, tag: def.tag, severity: def.severity, text: t(def.textKey), state: "activeUnack", ts: now });
+          list.unshift({ id: def.id, tag: def.tag, severity: def.severity, textKey: def.textKey, state: "activeUnack", ts: now });
           s.horn = true; // new alarm always re-sounds the horn
         } else if (!active && idx !== -1) {
           if (list[idx].state === "activeAck") list.splice(idx, 1); // acked + cleared → drop
@@ -454,6 +454,7 @@ const EngineRoom = () => {
             <HMIPanel title={t("engine.ams.title")} glowColor={anyActive ? "hsl(38,85%,60%)" : undefined}>
               <AmsAlarmList
                 alarms={alarms}
+                translate={t}
                 hornActive={horn}
                 onAckAll={handleAckAll}
                 onSilence={handleSilence}

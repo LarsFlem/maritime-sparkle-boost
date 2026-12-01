@@ -1,3 +1,4 @@
+import { useLanguage } from '@/contexts/LanguageContext';
 import type { DataRow } from "./types";
 import { useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -7,6 +8,8 @@ import {
 } from 'recharts';
 import { ArrowUpRight, ArrowDownRight, Minus } from 'lucide-react';
 
+const fill = (text: string, params: Record<string, string | number>) =>
+  text.replace(/\{(\w+)\}/g, (_, k) => String(params[k] ?? ''));
 interface ComparisonOverlayProps {
   currentData: DataRow[];
   previousData: DataRow[];
@@ -21,6 +24,7 @@ export default function ComparisonOverlay({
   currentData, previousData, metric, metricLabel, unit,
   currentLabel = 'Current Period', previousLabel = 'Previous Period'
 }: ComparisonOverlayProps) {
+  const { t } = useLanguage();
   const mergedData = useMemo(() => {
     const maxLen = Math.max(currentData.length, previousData.length);
     return Array.from({ length: maxLen }, (_, i) => ({
@@ -43,7 +47,7 @@ export default function ComparisonOverlay({
     <Card>
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center justify-between gap-2">
-          <span>Period Comparison — {metricLabel}</span>
+          <span>{t('da.c.periodComparison')} — {metricLabel}</span>
           <div className="flex items-center gap-3 text-sm">
             <Badge variant="outline" className="gap-1">
               <span className="h-2 w-2 rounded-full bg-primary inline-block" />
@@ -64,14 +68,14 @@ export default function ComparisonOverlay({
         <ResponsiveContainer width="100%" height={380}>
           <LineChart data={mergedData}>
             <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-            <XAxis dataKey="index" label={{ value: 'Day #', position: 'insideBottom', offset: -5, style: { fontSize: 11 } }} tick={{ fontSize: 10 }} />
+            <XAxis dataKey="index" label={{ value: t('da.c.dayAxis'), position: 'insideBottom', offset: -5, style: { fontSize: 11 } }} tick={{ fontSize: 10 }} />
             <YAxis label={{ value: unit, angle: -90, position: 'insideLeft', style: { fontSize: 11 } }} tick={{ fontSize: 10 }} />
             <Tooltip
               content={({ payload, label }) => {
                 if (!payload?.length) return null;
                 return (
                   <div className="bg-background border border-border rounded p-2.5 text-sm shadow-md">
-                    <p className="text-xs text-muted-foreground mb-1">Day {label}</p>
+                    <p className="text-xs text-muted-foreground mb-1">{fill(t('da.c.day'), { n: label })}</p>
                     {payload.map((p) => (
                       <p key={p.dataKey} style={{ color: p.color }}>
                         {p.name}: <strong>{Number(p.value).toFixed(1)} {unit}</strong>

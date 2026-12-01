@@ -1,3 +1,4 @@
+import { useLanguage } from '@/contexts/LanguageContext';
 import type { DataRow } from "./types";
 import { useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -7,6 +8,8 @@ import {
   ComposedChart, Line, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceDot
 } from 'recharts';
 
+const fill = (text: string, params: Record<string, string | number>) =>
+  text.replace(/\{(\w+)\}/g, (_, k) => String(params[k] ?? ''));
 interface AnomalyChartProps {
   data: DataRow[];
   dataKey: string;
@@ -16,6 +19,7 @@ interface AnomalyChartProps {
 }
 
 export default function AnomalyChart({ data, dataKey, title, unit = '', sensitivity = 2 }: AnomalyChartProps) {
+  const { t } = useLanguage();
   const analysis = useMemo(() => {
     const values = data.map(d => Number(d[dataKey]));
     const mean = values.reduce((a, b) => a + b, 0) / values.length;
@@ -52,7 +56,7 @@ export default function AnomalyChart({ data, dataKey, title, unit = '', sensitiv
           </span>
           <div className="flex items-center gap-2">
             <Badge variant={analysis.anomalyCount > 5 ? 'destructive' : analysis.anomalyCount > 0 ? 'secondary' : 'default'}>
-              {analysis.anomalyCount} anomalies detected
+              {fill(t('da.c.anomaliesDetected'), { n: analysis.anomalyCount })}
             </Badge>
           </div>
         </CardTitle>
@@ -68,7 +72,7 @@ export default function AnomalyChart({ data, dataKey, title, unit = '', sensitiv
             <YAxis tick={{ fontSize: 11 }} />
             <Tooltip
               formatter={(value: number | string, name: string) => {
-                if (name === 'Normal Band') return null;
+                if (name === t('da.c.normalBand')) return null;
                 return [`${Number(value).toFixed(2)} ${unit}`, name];
               }}
             />
@@ -78,14 +82,14 @@ export default function AnomalyChart({ data, dataKey, title, unit = '', sensitiv
               stroke="none"
               fill="hsl(var(--primary))"
               fillOpacity={0.05}
-              name="Normal Band"
+              name={t('da.c.normalBand')}
             />
             <Area
               dataKey="lowerBound"
               stroke="none"
               fill="hsl(var(--background))"
               fillOpacity={1}
-              name="Normal Band"
+              name={t('da.c.normalBand')}
             />
             {/* Mean line */}
             <Line
@@ -94,7 +98,7 @@ export default function AnomalyChart({ data, dataKey, title, unit = '', sensitiv
               strokeWidth={1}
               strokeDasharray="6 4"
               dot={false}
-              name="Mean"
+              name={t('da.c.mean')}
             />
             {/* Bounds */}
             <Line dataKey="upperBound" stroke="hsl(var(--destructive))" strokeWidth={1} strokeDasharray="3 3" dot={false} name="Upper Bound" />
@@ -105,14 +109,14 @@ export default function AnomalyChart({ data, dataKey, title, unit = '', sensitiv
               stroke="hsl(var(--primary))"
               strokeWidth={2}
               dot={false}
-              name="Actual"
+              name={t('da.c.actual')}
             />
             {/* Anomaly markers */}
             <Line
               dataKey="anomalyValue"
               stroke="none"
               dot={{ r: 5, fill: 'hsl(var(--destructive))', stroke: 'hsl(var(--destructive))' }}
-              name="Anomaly"
+              name={t('da.c.anomaly')}
               connectNulls={false}
             />
           </ComposedChart>

@@ -1,3 +1,4 @@
+import { useLanguage } from '@/contexts/LanguageContext';
 import type { DataRow } from "./types";
 import { useState, useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -5,6 +6,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ArrowUpDown, ChevronLeft, ChevronRight, Search, Table2 } from 'lucide-react';
 
+const fill = (text: string, params: Record<string, string | number>) =>
+  text.replace(/\{(\w+)\}/g, (_, k) => String(params[k] ?? ''));
 interface Column {
   key: string;
   label: string;
@@ -20,6 +23,7 @@ interface DataTableProps {
 }
 
 export default function DataTable({ data, columns, title, pageSize = 15 }: DataTableProps) {
+  const { t } = useLanguage();
   const [page, setPage] = useState(0);
   const [sortKey, setSortKey] = useState<string>('date');
   const [sortAsc, setSortAsc] = useState(false);
@@ -62,7 +66,7 @@ export default function DataTable({ data, columns, title, pageSize = 15 }: DataT
           <div className="relative w-48">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
             <Input
-              placeholder="Search..."
+              placeholder={t('da.c.search')}
               value={search}
               onChange={e => { setSearch(e.target.value); setPage(0); }}
               className="pl-8 h-8 text-xs"
@@ -104,7 +108,7 @@ export default function DataTable({ data, columns, title, pageSize = 15 }: DataT
         </div>
         {/* Pagination */}
         <div className="flex items-center justify-between mt-3 text-xs text-muted-foreground">
-          <span>{sorted.length} rows — page {page + 1} of {totalPages}</span>
+          <span>{fill(t('da.c.rowsPage'), { rows: sorted.length, page: page + 1, pages: Math.max(1, totalPages) })}</span>
           <div className="flex items-center gap-1">
             <Button variant="ghost" size="icon" className="h-7 w-7" disabled={page === 0} onClick={() => setPage(p => p - 1)}>
               <ChevronLeft className="h-3.5 w-3.5" />

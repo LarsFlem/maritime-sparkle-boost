@@ -1,3 +1,4 @@
+import { useLanguage } from '@/contexts/LanguageContext';
 import type { DataRow } from "./types";
 import React from 'react';
 import { ScatterChart, Scatter, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
@@ -13,6 +14,7 @@ interface CorrelationChartProps {
 }
 
 export default function CorrelationChart({ data, xKey, yKey, title, xLabel, yLabel }: CorrelationChartProps) {
+  const { t } = useLanguage();
   // Calculate correlation coefficient
   const calculateCorrelation = (data: DataRow[], x: string, y: string) => {
     const n = data.length;
@@ -29,8 +31,8 @@ export default function CorrelationChart({ data, xKey, yKey, title, xLabel, yLab
   };
 
   const correlation = calculateCorrelation(data, xKey, yKey);
-  const correlationStrength = Math.abs(correlation) > 0.7 ? 'Strong' : 
-                             Math.abs(correlation) > 0.4 ? 'Moderate' : 'Weak';
+  const correlationStrength = t(Math.abs(correlation) > 0.7 ? 'da.c.strong'
+    : Math.abs(correlation) > 0.4 ? 'da.c.moderate' : 'da.c.weak');
 
   return (
     <Card>
@@ -38,7 +40,7 @@ export default function CorrelationChart({ data, xKey, yKey, title, xLabel, yLab
         <CardTitle className="flex items-center justify-between">
           {title}
           <div className="text-sm">
-            <span className="text-muted-foreground">Correlation: </span>
+            <span className="text-muted-foreground">{t('da.c.correlation')}: </span>
             <span className={`font-bold ${
               Math.abs(correlation) > 0.7 ? 'text-primary' : 
               Math.abs(correlation) > 0.4 ? 'text-yellow-500' : 'text-muted-foreground'

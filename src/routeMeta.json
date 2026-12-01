@@ -28,8 +28,8 @@
         "h1": "Kraftstyringssystem (PMS)"
       },
       "en": {
-        "title": "PMS demo: power management with synchronising | Maritime Automation",
-        "description": "Interactive power management simulation: three diesel generators, load-dependent start/stop, synchronising, heavy-consumer reservation, preferential trip and blackout recovery.",
+        "title": "PMS demo: power management with synchronizing | Maritime Automation",
+        "description": "Interactive power management simulation: three diesel generators, load-dependent start/stop, synchronizing, heavy-consumer reservation, preferential trip and blackout recovery.",
         "h1": "Power management system (PMS)"
       }
     },
@@ -75,7 +75,7 @@
       "en": {
         "title": "Engine room demo: AMS alarms and machinery protection | Maritime Automation",
         "description": "Interactive AMS simulation of a main engine: alarm handling with acknowledgement, lube-oil protection with slowdown and shutdown, PI-controlled cooling water and cylinder monitoring.",
-        "h1": "Engine room – alarms and monitoring"
+        "h1": "Engine room – alarm and monitoring"
       }
     },
     {

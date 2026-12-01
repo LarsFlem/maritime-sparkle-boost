@@ -83,28 +83,29 @@ const performanceData = [
   { name: 'WG-4', efficiency: 85.2, uptime: 93.0, energy: 2.19, availability: 95.2, mtbf: 298 },
 ];
 
+// Texts are translation keys, looked up when drawn.
 const radarData = [
-  { metric: 'Efficiency', WG1: 87, WG2: 84, WG3: 89, WG4: 85 },
-  { metric: 'Uptime', WG1: 94, WG2: 91, WG3: 96, WG4: 93 },
-  { metric: 'Availability', WG1: 96, WG2: 94, WG3: 98, WG4: 95 },
-  { metric: 'Reliability', WG1: 88, WG2: 82, WG3: 91, WG4: 86 },
-  { metric: 'Output', WG1: 85, WG2: 80, WG3: 90, WG4: 83 },
+  { metric: 'da.radar.efficiency', WG1: 87, WG2: 84, WG3: 89, WG4: 85 },
+  { metric: 'da.radar.uptime', WG1: 94, WG2: 91, WG3: 96, WG4: 93 },
+  { metric: 'da.radar.availability', WG1: 96, WG2: 94, WG3: 98, WG4: 95 },
+  { metric: 'da.radar.reliability', WG1: 88, WG2: 82, WG3: 91, WG4: 86 },
+  { metric: 'da.radar.output', WG1: 85, WG2: 80, WG3: 90, WG4: 83 },
 ];
 
 const maintenanceData = [
-  { name: 'Planned', value: 15, color: 'hsl(142, 71%, 45%)' },
-  { name: 'Predictive', value: 8, color: 'hsl(217, 91%, 60%)' },
-  { name: 'Emergency', value: 3, color: 'hsl(0, 84%, 60%)' },
-  { name: 'Completed', value: 42, color: 'hsl(215, 14%, 50%)' },
+  { name: 'da.maint.planned', value: 15, color: 'hsl(142, 71%, 45%)' },
+  { name: 'da.maint.predictive', value: 8, color: 'hsl(217, 91%, 60%)' },
+  { name: 'da.maint.emergency', value: 3, color: 'hsl(0, 84%, 60%)' },
+  { name: 'da.maint.completed', value: 42, color: 'hsl(215, 14%, 50%)' },
 ];
 
 const maintenanceLog = [
-  { date: 'Tomorrow', item: 'WG-1 Blade Inspection', type: 'Planned', severity: 'low' },
-  { date: 'In 3 days', item: 'WG-3 Generator Bearing Replacement', type: 'Predictive', severity: 'medium' },
-  { date: 'Next Week', item: 'WG-2 Gearbox Oil Analysis', type: 'Planned', severity: 'low' },
-  { date: 'Yesterday', item: 'WG-4 Hydraulic Pump Seal', type: 'Emergency', severity: 'high' },
-  { date: '3 days ago', item: 'WG-2 Vibration Sensor Calibration', type: 'Completed', severity: 'low' },
-  { date: '1 week ago', item: 'WG-1 Control System Update', type: 'Completed', severity: 'medium' },
+  { date: 'da.maint.tomorrow', item: 'da.maint.item.blade', type: 'planned', severity: 'low' },
+  { date: 'da.maint.in3days', item: 'da.maint.item.bearing', type: 'predictive', severity: 'medium' },
+  { date: 'da.maint.nextWeek', item: 'da.maint.item.gearbox', type: 'planned', severity: 'low' },
+  { date: 'da.maint.yesterday', item: 'da.maint.item.seal', type: 'emergency', severity: 'high' },
+  { date: 'da.maint.ago3days', item: 'da.maint.item.sensor', type: 'completed', severity: 'low' },
+  { date: 'da.maint.weekAgo', item: 'da.maint.item.control', type: 'completed', severity: 'medium' },
 ];
 
 /** Formats a KPI value, showing a dash when the period holds no data. */
@@ -144,6 +145,15 @@ const UNIT_MAP: Record<string, string> = {
 
 export default function DataAnalysis() {
   const { t } = useLanguage();
+  const fillT = (key: string, params: Record<string, string | number>) =>
+    t(key).replace(/\{(\w+)\}/g, (_, k) => String(params[k] ?? ''));
+  /** Readable name of a data column in the page language. */
+  const metricName = (key: string) => {
+    const plain = t(`da.metric.${key}`);
+    return plain === `da.metric.${key}` ? t(`da.metricUnit.${key}`) : plain;
+  };
+  /** The same name inside a sentence: "total power", but "WG-1 power" keeps its capitals. */
+  const metricInline = (key: string) => metricName(key).replace(/^(\p{Lu})(?=\p{Ll})/u, (c) => c.toLowerCase());
   const [filters, setFilters] = useState<FilterConfig>({
     timeRange: '90',
     turbines: [],
@@ -245,12 +255,12 @@ export default function DataAnalysis() {
     { key: 'wg2_power', label: 'WG-2', unit: 'kW', decimals: 0 },
     { key: 'wg3_power', label: 'WG-3', unit: 'kW', decimals: 0 },
     { key: 'wg4_power', label: 'WG-4', unit: 'kW', decimals: 0 },
-    { key: 'total_power', label: 'Total', unit: 'kW', decimals: 0 },
-    { key: 'efficiency', label: 'Eff.', unit: '%', decimals: 1 },
-    { key: 'wave_height', label: 'Wave', unit: 'm', decimals: 2 },
-    { key: 'wind_speed', label: 'Wind', unit: 'm/s', decimals: 1 },
+    { key: 'total_power', label: t('da.colShort.total'), unit: 'kW', decimals: 0 },
+    { key: 'efficiency', label: t('da.colShort.eff'), unit: '%', decimals: 1 },
+    { key: 'wave_height', label: t('da.colShort.wave'), unit: 'm', decimals: 2 },
+    { key: 'wind_speed', label: t('da.colShort.wind'), unit: 'm/s', decimals: 1 },
     { key: 'vibration', label: t('da.metric.vibration'), unit: 'mm/s', decimals: 2 },
-    { key: 'bearing_temp', label: 'Bear. T', unit: '°C', decimals: 1 },
+    { key: 'bearing_temp', label: t('da.colShort.bearing'), unit: '°C', decimals: 1 },
   ], [t]);
 
   const exportData = () => {
@@ -406,7 +416,7 @@ export default function DataAnalysis() {
                         <Area type="monotone" dataKey="wg4_power" stackId="1" stroke="hsl(32, 95%, 50%)" fill="hsl(32, 95%, 50%)" fillOpacity={0.6} name="WG-4" />
                       </>
                     ) : (
-                      <Area type="monotone" dataKey="filtered_power" stroke="hsl(var(--primary))" fill="hsl(var(--primary))" fillOpacity={0.6} name="Selected" />
+                      <Area type="monotone" dataKey="filtered_power" stroke="hsl(var(--primary))" fill="hsl(var(--primary))" fillOpacity={0.6} name={t('da.c.selected')} />
                     )}
                     {zoomLeft && zoomRight && (
                       <ReferenceArea x1={zoomLeft} x2={zoomRight} strokeOpacity={0.3} fill="hsl(var(--primary))" fillOpacity={0.1} />
@@ -424,10 +434,10 @@ export default function DataAnalysis() {
               currentData={currentPeriod}
               previousData={previousPeriod}
               metric={compMetric}
-              metricLabel={compMetric.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}
+              metricLabel={metricName(compMetric)}
               unit={UNIT_MAP[compMetric] || ''}
-              currentLabel="Second Half"
-              previousLabel="First Half"
+              currentLabel={t('da.c.secondHalf')}
+              previousLabel={t('da.c.firstHalf')}
             />
           </TabsContent>
 
@@ -438,9 +448,9 @@ export default function DataAnalysis() {
                 data={historicalData}
                 xKey={filters.correlationPair.x}
                 yKey={filters.correlationPair.y}
-                title={`Correlation: ${filters.correlationPair.x.replace(/_/g, ' ')} vs ${filters.correlationPair.y.replace(/_/g, ' ')}`}
-                xLabel={filters.correlationPair.x.replace(/_/g, ' ')}
-                yLabel={filters.correlationPair.y.replace(/_/g, ' ')}
+                title={fillT('da.c.corrTitle', { x: metricInline(filters.correlationPair.x), y: metricInline(filters.correlationPair.y) })}
+                xLabel={metricName(filters.correlationPair.x)}
+                yLabel={metricName(filters.correlationPair.y)}
               />
             )}
           </TabsContent>
@@ -451,7 +461,7 @@ export default function DataAnalysis() {
               <TrendAnalysis
                 data={historicalData}
                 dataKey={filters.trendMetric}
-                title={`Trend Analysis: ${filters.trendMetric.replace(/_/g, ' ')}`}
+                title={fillT('da.c.trendTitle', { metric: metricInline(filters.trendMetric) })}
                 unit={UNIT_MAP[filters.trendMetric] || ''}
               />
             )}
@@ -463,8 +473,8 @@ export default function DataAnalysis() {
               data={historicalData}
               title={t('da.chart.multiAxis')}
               metrics={multiAxisMetrics}
-              leftAxisLabel="Power (kW) / Efficiency (%)"
-              rightAxisLabel="Wave (m) / Wind (m/s)"
+              leftAxisLabel={t('da.c.axisPowerEff')}
+              rightAxisLabel={t('da.c.axisWaveWind')}
             />
           </TabsContent>
 
@@ -502,9 +512,9 @@ export default function DataAnalysis() {
                       <YAxis />
                       <Tooltip />
                       <Legend />
-                      <Bar dataKey="efficiency" fill="hsl(var(--primary))" name="Efficiency %" radius={[3, 3, 0, 0]} />
-                      <Bar dataKey="uptime" fill="hsl(217, 91%, 60%)" name="Uptime %" radius={[3, 3, 0, 0]} />
-                      <Bar dataKey="availability" fill="hsl(142, 71%, 45%)" name="Availability %" radius={[3, 3, 0, 0]} />
+                      <Bar dataKey="efficiency" fill="hsl(var(--primary))" name={t('da.c.effPct')} radius={[3, 3, 0, 0]} />
+                      <Bar dataKey="uptime" fill="hsl(217, 91%, 60%)" name={t('da.c.uptimePct')} radius={[3, 3, 0, 0]} />
+                      <Bar dataKey="availability" fill="hsl(142, 71%, 45%)" name={t('da.c.availPct')} radius={[3, 3, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </CardContent>
@@ -514,7 +524,7 @@ export default function DataAnalysis() {
                 <CardHeader><CardTitle>{t('da.chart.radar')}</CardTitle></CardHeader>
                 <CardContent>
                   <ResponsiveContainer width="100%" height={320}>
-                    <RadarChart data={radarData}>
+                    <RadarChart data={radarData.map((r) => ({ ...r, metric: t(r.metric) }))}>
                       <PolarGrid stroke="hsl(var(--border))" />
                       <PolarAngleAxis dataKey="metric" tick={{ fontSize: 11 }} />
                       <PolarRadiusAxis angle={90} domain={[70, 100]} tick={{ fontSize: 10 }} />
@@ -537,8 +547,8 @@ export default function DataAnalysis() {
                       <YAxis yAxisId="right" orientation="right" label={{ value: 'MTBF (hours)', angle: 90, position: 'insideRight', style: { fontSize: 11 } }} />
                       <Tooltip />
                       <Legend />
-                      <Bar yAxisId="left" dataKey="energy" fill="hsl(32, 95%, 50%)" name="Energy (MWh)" radius={[3, 3, 0, 0]} />
-                      <Bar yAxisId="right" dataKey="mtbf" fill="hsl(var(--primary))" name="MTBF (hrs)" radius={[3, 3, 0, 0]} fillOpacity={0.6} />
+                      <Bar yAxisId="left" dataKey="energy" fill="hsl(32, 95%, 50%)" name={t('da.c.energyMwh')} radius={[3, 3, 0, 0]} />
+                      <Bar yAxisId="right" dataKey="mtbf" fill="hsl(var(--primary))" name={t('da.c.mtbfHrs')} radius={[3, 3, 0, 0]} fillOpacity={0.6} />
                     </BarChart>
                   </ResponsiveContainer>
                 </CardContent>
@@ -555,7 +565,7 @@ export default function DataAnalysis() {
                   <ResponsiveContainer width="100%" height={320}>
                     <PieChart>
                       <Pie
-                        data={maintenanceData}
+                        data={maintenanceData.map((m) => ({ ...m, name: t(m.name) }))}
                         cx="50%"
                         cy="50%"
                         labelLine={false}
@@ -582,14 +592,14 @@ export default function DataAnalysis() {
                     {maintenanceLog.map((item, i) => (
                       <div key={i} className="flex items-center justify-between p-3 border border-border/50 rounded-lg hover:bg-muted/30 transition-colors">
                         <div className="min-w-0">
-                          <p className="font-medium text-sm truncate">{item.item}</p>
-                          <p className="text-xs text-muted-foreground">{item.date}</p>
+                          <p className="font-medium text-sm truncate">{t(item.item)}</p>
+                          <p className="text-xs text-muted-foreground">{t(item.date)}</p>
                         </div>
                         <Badge
-                          variant={item.severity === 'high' ? 'destructive' : item.type === 'Completed' ? 'secondary' : 'default'}
+                          variant={item.severity === 'high' ? 'destructive' : item.type === 'completed' ? 'secondary' : 'default'}
                           className="ml-2 shrink-0"
                         >
-                          {item.type}
+                          {t(`da.maint.${item.type}`)}
                         </Badge>
                       </div>
                     ))}
