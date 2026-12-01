@@ -21,7 +21,8 @@ export default tseslint.config(
       ...reactHooks.configs.recommended.rules,
       "react-refresh/only-export-components": [
         "warn",
-        { allowConstantExport: true },
+        // shadcn variant helpers, the toast function and the language hook live next to their component
+        { allowConstantExport: true, allowExportNames: ["badgeVariants", "buttonVariants", "toast", "useLanguage"] },
       ],
       "@typescript-eslint/no-unused-vars": "off",
     },

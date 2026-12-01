@@ -1,3 +1,4 @@
+import type { DataRow } from "./types";
 import React, { useMemo } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -5,7 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { TrendingUp, TrendingDown, Minus } from 'lucide-react';
 
 interface TrendAnalysisProps {
-  data: any[];
+  data: DataRow[];
   dataKey: string;
   title: string;
   unit?: string;
@@ -18,7 +19,7 @@ export default function TrendAnalysis({ data, dataKey, title, unit = '' }: Trend
     // Calculate linear regression
     const n = data.length;
     const xValues = data.map((_, i) => i);
-    const yValues = data.map(item => item[dataKey]);
+    const yValues = data.map(item => Number(item[dataKey]));
     
     const sumX = xValues.reduce((a, b) => a + b, 0);
     const sumY = yValues.reduce((a, b) => a + b, 0);

@@ -551,7 +551,6 @@ const SOVHull = () => {
 
 // Animated ocean with better look
 const WaterPlane = () => {
-  const materialRef = useRef<any>(null);
   const [opacity, setOpacity] = useState(0);
 
   useFrame((_, delta) => {
@@ -564,7 +563,6 @@ const WaterPlane = () => {
     <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.42, 0]}>
       <circleGeometry args={[14, 128]} />
       <MeshDistortMaterial
-        ref={materialRef}
         color="#0a3d62"
         speed={1.2}
         distort={0.1}

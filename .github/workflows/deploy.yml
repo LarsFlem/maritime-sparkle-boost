@@ -26,9 +26,23 @@ jobs:
 
       - run: npm ci
 
+      # Quality gate: nothing is published unless all of these pass.
+      - name: Lint
+        run: npm run lint
+
+      - name: Type check
+        run: npm run typecheck
+
       - uses: actions/configure-pages@v6
 
-      - run: npm run build
+      - name: Build
+        run: npm run build
+
+      - name: Install Chromium for the smoke test
+        run: npx playwright install --with-deps chromium
+
+      - name: Smoke test (every page, old links, 404, charts, HMI map, crane cycle)
+        run: npm run test:smoke
 
       - uses: actions/upload-pages-artifact@v5
         with:

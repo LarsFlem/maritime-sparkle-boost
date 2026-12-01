@@ -1,3 +1,4 @@
+import type { DataRow } from "./types";
 import { useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -7,8 +8,8 @@ import {
 import { ArrowUpRight, ArrowDownRight, Minus } from 'lucide-react';
 
 interface ComparisonOverlayProps {
-  currentData: any[];
-  previousData: any[];
+  currentData: DataRow[];
+  previousData: DataRow[];
   metric: string;
   metricLabel: string;
   unit: string;
@@ -30,8 +31,8 @@ export default function ComparisonOverlay({
   }, [currentData, previousData, metric]);
 
   const stats = useMemo(() => {
-    const curAvg = currentData.reduce((s, d) => s + (d[metric] || 0), 0) / (currentData.length || 1);
-    const prevAvg = previousData.reduce((s, d) => s + (d[metric] || 0), 0) / (previousData.length || 1);
+    const curAvg = currentData.reduce((s, d) => s + (Number(d[metric]) || 0), 0) / (currentData.length || 1);
+    const prevAvg = previousData.reduce((s, d) => s + (Number(d[metric]) || 0), 0) / (previousData.length || 1);
     const change = prevAvg !== 0 ? ((curAvg - prevAvg) / prevAvg) * 100 : 0;
     return { curAvg, prevAvg, change };
   }, [currentData, previousData, metric]);
@@ -71,9 +72,9 @@ export default function ComparisonOverlay({
                 return (
                   <div className="bg-background border border-border rounded p-2.5 text-sm shadow-md">
                     <p className="text-xs text-muted-foreground mb-1">Day {label}</p>
-                    {payload.map((p: any) => (
+                    {payload.map((p) => (
                       <p key={p.dataKey} style={{ color: p.color }}>
-                        {p.name}: <strong>{p.value?.toFixed(1)} {unit}</strong>
+                        {p.name}: <strong>{Number(p.value).toFixed(1)} {unit}</strong>
                       </p>
                     ))}
                   </div>

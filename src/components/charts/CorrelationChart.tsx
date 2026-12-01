@@ -1,9 +1,10 @@
+import type { DataRow } from "./types";
 import React from 'react';
 import { ScatterChart, Scatter, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 interface CorrelationChartProps {
-  data: any[];
+  data: DataRow[];
   xKey: string;
   yKey: string;
   title: string;
@@ -13,13 +14,13 @@ interface CorrelationChartProps {
 
 export default function CorrelationChart({ data, xKey, yKey, title, xLabel, yLabel }: CorrelationChartProps) {
   // Calculate correlation coefficient
-  const calculateCorrelation = (data: any[], x: string, y: string) => {
+  const calculateCorrelation = (data: DataRow[], x: string, y: string) => {
     const n = data.length;
-    const sumX = data.reduce((sum, item) => sum + item[x], 0);
-    const sumY = data.reduce((sum, item) => sum + item[y], 0);
-    const sumXY = data.reduce((sum, item) => sum + item[x] * item[y], 0);
-    const sumX2 = data.reduce((sum, item) => sum + item[x] * item[x], 0);
-    const sumY2 = data.reduce((sum, item) => sum + item[y] * item[y], 0);
+    const sumX = data.reduce((sum, item) => sum + Number(item[x]), 0);
+    const sumY = data.reduce((sum, item) => sum + Number(item[y]), 0);
+    const sumXY = data.reduce((sum, item) => sum + Number(item[x]) * Number(item[y]), 0);
+    const sumX2 = data.reduce((sum, item) => sum + Number(item[x]) ** 2, 0);
+    const sumY2 = data.reduce((sum, item) => sum + Number(item[y]) ** 2, 0);
     
     const correlation = (n * sumXY - sumX * sumY) / 
       Math.sqrt((n * sumX2 - sumX * sumX) * (n * sumY2 - sumY * sumY));

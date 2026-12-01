@@ -1,3 +1,4 @@
+import type { DataRow } from "./types";
 import { useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -7,7 +8,7 @@ import {
 } from 'recharts';
 
 interface AnomalyChartProps {
-  data: any[];
+  data: DataRow[];
   dataKey: string;
   title: string;
   unit?: string;
@@ -16,7 +17,7 @@ interface AnomalyChartProps {
 
 export default function AnomalyChart({ data, dataKey, title, unit = '', sensitivity = 2 }: AnomalyChartProps) {
   const analysis = useMemo(() => {
-    const values = data.map(d => d[dataKey]);
+    const values = data.map(d => Number(d[dataKey]));
     const mean = values.reduce((a, b) => a + b, 0) / values.length;
     const stdDev = Math.sqrt(values.reduce((s, v) => s + (v - mean) ** 2, 0) / values.length);
     
@@ -24,7 +25,7 @@ export default function AnomalyChart({ data, dataKey, title, unit = '', sensitiv
     const lowerBound = mean - sensitivity * stdDev;
 
     const enriched = data.map((d, i) => {
-      const val = d[dataKey];
+      const val = Number(d[dataKey]);
       const isAnomaly = val > upperBound || val < lowerBound;
       return {
         ...d,
@@ -66,7 +67,7 @@ export default function AnomalyChart({ data, dataKey, title, unit = '', sensitiv
             <XAxis dataKey="date" tick={{ fontSize: 11 }} />
             <YAxis tick={{ fontSize: 11 }} />
             <Tooltip
-              formatter={(value: any, name: string) => {
+              formatter={(value: number | string, name: string) => {
                 if (name === 'Normal Band') return null;
                 return [`${Number(value).toFixed(2)} ${unit}`, name];
               }}

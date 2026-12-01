@@ -1,10 +1,11 @@
+import type { DataRow } from "./types";
 import { useMemo } from 'react';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { TrendingUp, TrendingDown, Minus, ArrowUpRight, ArrowDownRight } from 'lucide-react';
 
 interface StatisticalSummaryProps {
-  data: any[];
+  data: DataRow[];
   metrics: { key: string; label: string; unit: string; decimals?: number }[];
 }
 

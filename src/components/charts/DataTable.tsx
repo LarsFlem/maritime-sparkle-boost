@@ -1,3 +1,4 @@
+import type { DataRow } from "./types";
 import { useState, useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -12,7 +13,7 @@ interface Column {
 }
 
 interface DataTableProps {
-  data: any[];
+  data: DataRow[];
   columns: Column[];
   title: string;
   pageSize?: number;
@@ -35,7 +36,9 @@ export default function DataTable({ data, columns, title, pageSize = 15 }: DataT
     return [...filtered].sort((a, b) => {
       const va = a[sortKey];
       const vb = b[sortKey];
-      if (typeof va === 'string') return sortAsc ? va.localeCompare(vb) : vb.localeCompare(va);
+      if (typeof va === 'string' || typeof vb === 'string') {
+        return sortAsc ? String(va).localeCompare(String(vb)) : String(vb).localeCompare(String(va));
+      }
       return sortAsc ? va - vb : vb - va;
     });
   }, [filtered, sortKey, sortAsc]);
@@ -91,7 +94,7 @@ export default function DataTable({ data, columns, title, pageSize = 15 }: DataT
                 <tr key={i} className="border-b border-border/30 hover:bg-muted/30 transition-colors">
                   {columns.map(col => (
                     <td key={col.key} className="py-1.5 px-2 tabular-nums">
-                      {typeof row[col.key] === 'number' ? row[col.key].toFixed(col.decimals ?? 2) : row[col.key]}
+                      {typeof row[col.key] === 'number' ? Number(row[col.key]).toFixed(col.decimals ?? 2) : row[col.key]}
                     </td>
                   ))}
                 </tr>

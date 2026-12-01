@@ -1,9 +1,10 @@
+import type { DataRow } from "./types";
 import { useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
 interface HeatmapChartProps {
-  data: any[];
+  data: DataRow[];
   title: string;
   metric: string;
   unit?: string;
@@ -22,7 +23,7 @@ export default function HeatmapChart({ data, title, metric, unit = '' }: Heatmap
         // Use data to create realistic hourly patterns
         const dayData = data.filter((_, i) => i % 7 === di);
         const baseValue = dayData.length > 0 
-          ? dayData.reduce((s, d) => s + d[metric], 0) / dayData.length 
+          ? dayData.reduce((s, d) => s + Number(d[metric]), 0) / dayData.length 
           : 0;
         // Apply hourly pattern: lower at night, higher during day
         const hourFactor = Math.sin((hour - 6) * Math.PI / 12) * 0.3 + 0.7;
