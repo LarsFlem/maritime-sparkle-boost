@@ -424,6 +424,7 @@ const HMIDashboard = () => {
                   selectedId={selectedTurbine?.id}
                   onSelect={(id) => setSelectedId(id)}
                   getStatusColor={getStatusColor}
+                  seaLabel={t("hmi.map.sea")}
                 />
               ) : (
                 <div className="relative w-full h-72 rounded-md overflow-hidden bg-background/60 border border-border/40">

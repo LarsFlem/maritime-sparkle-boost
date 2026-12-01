@@ -353,7 +353,7 @@ export default {
   'privacy.point.language': 'Språkvalget ditt lagres lokalt i nettleseren din (localStorage). Det er ikke en informasjonskapsel og sendes ikke til noen.',
   'privacy.point.forms': 'Kontakt- og tilbudsskjemaet sender ingenting fra nettstedet. De åpner e-postprogrammet ditt med en ferdig utfylt e-post, og det du sender, brukes bare til å svare deg.',
   'privacy.point.youtube': 'Forhåndsbildet til videoen hentes fra YouTube (Google) når du blar ned til det. Selve videoen lastes fra youtube-nocookie.com først når du trykker på den, og da gjelder Googles personvernerklæring.',
-  'privacy.point.map': 'Kartet i HMI-demoen henter kartfliser fra CARTO, som da ser IP-adressen din.',
+  'hmi.map.sea': 'Nordsjøen',
   'privacy.point.hosting': 'Nettstedet driftes på GitHub Pages. GitHub logger IP-adressen til besøkende av sikkerhetshensyn.',
   'privacy.point.rights': 'Du kan når som helst be om innsyn i, retting av eller sletting av e-poster du har sendt meg.',
   'footer.tagline': 'Navigerer fremtiden for maritim automasjon',

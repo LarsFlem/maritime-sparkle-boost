@@ -6,7 +6,6 @@ const POINTS = [
   "privacy.point.language",
   "privacy.point.forms",
   "privacy.point.youtube",
-  "privacy.point.map",
   "privacy.point.hosting",
   "privacy.point.rights",
 ] as const;

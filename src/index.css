@@ -133,11 +133,45 @@
     outline: none;
   }
 
-  .hmi-map .leaflet-tile-pane {
-    filter: hue-rotate(170deg) saturate(0.6) brightness(0.85) contrast(1.05);
+  /* Sea colour: the map draws its own coastline instead of loading tiles. */
+  .hmi-map .leaflet-container {
+    background: radial-gradient(ellipse at 40% 45%, hsl(205, 55%, 12%), hsl(212, 60%, 7%)) !important;
+  }
+  .hmi-map-place {
+    position: absolute;
+    transform: translate(-3px, -50%);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    font: 500 10px/1 'Barlow', system-ui, sans-serif;
+    color: hsl(var(--muted-foreground));
+    text-shadow: 0 0 3px hsl(212, 60%, 7%);
+    pointer-events: none;
+  }
+  .hmi-map-place span {
+    width: 4px;
+    height: 4px;
+    border-radius: 9999px;
+    background: hsl(var(--muted-foreground));
+  }
+  .hmi-map-sea {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    white-space: nowrap;
+    font: italic 400 12px/1 'Barlow', system-ui, sans-serif;
+    letter-spacing: 0.35em;
+    text-transform: uppercase;
+    color: hsl(195 60% 55% / 0.4);
+    pointer-events: none;
   }
 
-  /* Map credits required by the OpenStreetMap and CARTO licences, styled for the dark theme. */
+  /* No focus box around a turbine clicked with the mouse; keyboard focus still shows. */
+  .hmi-map path.leaflet-interactive:focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  /* Map credits, styled for the dark theme. */
   .hmi-map .leaflet-control-attribution {
     background: hsl(var(--background) / 0.75) !important;
     color: hsl(var(--muted-foreground)) !important;

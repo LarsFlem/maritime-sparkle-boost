@@ -210,7 +210,7 @@ export default {
   'privacy.point.language': 'Your language choice is stored locally in your browser (localStorage). It is not a cookie and is not sent anywhere.',
   'privacy.point.forms': 'The contact and quote forms send nothing from this site. They open your email program with a filled-in email, and what you send is only used to reply to you.',
   'privacy.point.youtube': 'The video preview image is loaded from YouTube (Google) when you scroll to it. The video itself loads from youtube-nocookie.com only when you press play, and Google\'s privacy policy then applies.',
-  'privacy.point.map': 'The map in the HMI demo loads map tiles from CARTO, which then sees your IP address.',
+  'hmi.map.sea': 'North Sea',
   'privacy.point.hosting': 'The site is hosted on GitHub Pages. GitHub logs visitors\' IP addresses for security purposes.',
   'privacy.point.rights': 'You can at any time ask to see, correct or delete emails you have sent me.',
   'footer.tagline': 'Navigating the future of maritime automation',
