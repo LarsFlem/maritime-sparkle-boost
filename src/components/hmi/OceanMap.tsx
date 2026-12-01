@@ -1,5 +1,8 @@
-import { useEffect, useMemo } from "react";
-import { MapContainer, GeoJSON, Polyline, Rectangle, Marker, CircleMarker, Tooltip as LeafletTooltip, useMap } from "react-leaflet";
+import { useEffect, useMemo, useState } from "react";
+import {
+  MapContainer, GeoJSON, Polyline, Rectangle, Marker, CircleMarker, ZoomControl,
+  Tooltip as LeafletTooltip, useMap, useMapEvents,
+} from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { FeatureCollection } from "geojson";
@@ -25,14 +28,15 @@ interface OceanMapProps {
   selectedId?: string | null;
   onSelect: (id: string) => void;
   getStatusColor: (status: MapTurbine["status"]) => string;
-  /** Name of the sea, in the page language */
-  seaLabel: string;
+  /** Texts in the page language */
+  labels: { sea: string; zoomIn: string; zoomOut: string };
 }
 
 // North Sea sector — fictional Sector 7G near Norway
 const CENTER: [number, number] = [58.7, 2.3];
-// Keep panning inside the area the coastline covers.
-const BOUNDS = L.latLngBounds([53.5, -7], [63.5, 13]);
+// The map stays on the wind farm: it zooms (buttons, double click, pinch) but
+// cannot be dragged away. Zoomed right out it still lies inside the coastline data.
+const BOUNDS = L.latLngBounds([51.5, -13], [65.5, 17.5]);
 const SECTOR: [[number, number], [number, number]] = [[58.38, 1.62], [59.27, 2.98]];
 // Export cable from the farm's substation to shore at Kårstø (fictional route)
 const CABLE: [number, number][] = [[58.82, 2.35], [59.05, 3.6], [59.2, 4.7], [59.27, 5.52]];
@@ -45,8 +49,8 @@ const PLACES: { name: string; at: [number, number] }[] = [
   { name: "Lerwick", at: [60.155, -1.145] },
   { name: "Esbjerg", at: [55.47, 8.45] },
 ];
-const GRID_LAT = Array.from({ length: 11 }, (_, i) => 53 + i);
-const GRID_LNG = Array.from({ length: 11 }, (_, i) => -8 + i * 2);
+const GRID_LAT = Array.from({ length: 16 }, (_, i) => 51 + i);
+const GRID_LNG = Array.from({ length: 17 }, (_, i) => -14 + i * 2);
 
 const placeIcon = (name: string) => L.divIcon({
   className: "",
@@ -67,11 +71,18 @@ const FlyToSelected = ({ turbine }: { turbine: MapTurbine | undefined }) => {
   return null;
 };
 
-const OceanMap = ({ turbines, selectedId, onSelect, getStatusColor, seaLabel }: OceanMapProps) => {
+/** Keeps the coordinate readout on the real map centre. */
+const CentreReadout = ({ onMove }: { onMove: (c: L.LatLng) => void }) => {
+  useMapEvents({ moveend: (e) => onMove(e.target.getCenter()) });
+  return null;
+};
+
+const OceanMap = ({ turbines, selectedId, onSelect, getStatusColor, labels }: OceanMapProps) => {
   const selected = useMemo(
     () => turbines.find((t) => t.id === selectedId),
     [turbines, selectedId]
   );
+  const [centre, setCentre] = useState<{ lat: number; lng: number }>({ lat: CENTER[0], lng: CENTER[1] });
 
   return (
     <div className="relative w-full h-72 rounded-md overflow-hidden border border-border/40 hmi-map">
@@ -81,18 +92,25 @@ const OceanMap = ({ turbines, selectedId, onSelect, getStatusColor, seaLabel }: 
         minZoom={5}
         maxZoom={8}
         maxBounds={BOUNDS}
-        maxBoundsViscosity={0.9}
+        maxBoundsViscosity={1}
+        dragging={false}
+        keyboard={false}
+        boxZoom={false}
+        doubleClickZoom="center"
+        touchZoom="center"
         scrollWheelZoom={false}
         zoomControl={false}
         style={{ width: "100%", height: "100%" }}
       >
+        <ZoomControl position="topright" zoomInTitle={labels.zoomIn} zoomOutTitle={labels.zoomOut} />
+        <CentreReadout onMove={(c) => setCentre({ lat: c.lat, lng: c.lng })} />
         {/* Graticule, one degree of latitude and two of longitude */}
         {GRID_LAT.map((lat) => (
-          <Polyline key={`lat${lat}`} positions={[[lat, -9], [lat, 15]]} interactive={false}
+          <Polyline key={`lat${lat}`} positions={[[lat, -15], [lat, 19]]} interactive={false}
             pathOptions={{ color: "hsl(195, 70%, 45%)", weight: 0.6, opacity: 0.18 }} />
         ))}
         {GRID_LNG.map((lng) => (
-          <Polyline key={`lng${lng}`} positions={[[52.5, lng], [64.5, lng]]} interactive={false}
+          <Polyline key={`lng${lng}`} positions={[[50.5, lng], [66.5, lng]]} interactive={false}
             pathOptions={{ color: "hsl(195, 70%, 45%)", weight: 0.6, opacity: 0.18 }} />
         ))}
         <GeoJSON
@@ -101,7 +119,7 @@ const OceanMap = ({ turbines, selectedId, onSelect, getStatusColor, seaLabel }: 
           attribution="Natural Earth"
           style={{ color: "hsl(190, 45%, 42%)", weight: 0.8, opacity: 0.7, fillColor: "hsl(213, 22%, 15%)", fillOpacity: 1 }}
         />
-        <Marker position={[58.2, 0.7]} icon={seaIcon(seaLabel)} interactive={false} />
+        <Marker position={[58.2, 0.7]} icon={seaIcon(labels.sea)} interactive={false} />
         {PLACES.map((p) => <Marker key={p.name} position={p.at} icon={placeIcon(p.name)} interactive={false} />)}
         {/* Sector boundary and export cable */}
         <Rectangle bounds={SECTOR} interactive={false}
@@ -144,7 +162,7 @@ const OceanMap = ({ turbines, selectedId, onSelect, getStatusColor, seaLabel }: 
       </MapContainer>
       {/* Coordinate overlay */}
       <div className="pointer-events-none absolute bottom-2 left-2 font-mono text-[9px] uppercase tracking-[0.18em] text-muted-foreground bg-background/60 px-2 py-1 rounded border border-border/40">
-        N {CENTER[0].toFixed(2)}° · E {CENTER[1].toFixed(2)}° · Sector 7G
+        N {centre.lat.toFixed(2)}° · E {centre.lng.toFixed(2)}° · Sector 7G
       </div>
     </div>
   );
