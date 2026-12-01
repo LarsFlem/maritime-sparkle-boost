@@ -38,11 +38,15 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: Install Chromium for the smoke test
-        run: npx playwright install --with-deps chromium
-
+      # The runner image ships Google Chrome; only download Chromium if it is missing.
       - name: Smoke test (every page, old links, 404, charts, HMI map, crane cycle)
-        run: npm run test:smoke
+        run: |
+          if [ -x /usr/bin/google-chrome ]; then
+            export CHROME_PATH=/usr/bin/google-chrome
+          else
+            npx playwright install --with-deps chromium
+          fi
+          npm run test:smoke
 
       - uses: actions/upload-pages-artifact@v5
         with:
