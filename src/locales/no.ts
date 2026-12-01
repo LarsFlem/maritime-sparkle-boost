@@ -356,6 +356,7 @@ export default {
   'hmi.map.sea': 'Nordsjøen',
   'hmi.map.zoomIn': 'Zoom inn',
   'hmi.map.zoomOut': 'Zoom ut',
+  'hmi.map.overview': 'Vis hele parken',
   'privacy.point.hosting': 'Nettstedet driftes på GitHub Pages. GitHub logger IP-adressen til besøkende av sikkerhetshensyn.',
   'privacy.point.rights': 'Du kan når som helst be om innsyn i, retting av eller sletting av e-poster du har sendt meg.',
   'footer.tagline': 'Navigerer fremtiden for maritim automasjon',

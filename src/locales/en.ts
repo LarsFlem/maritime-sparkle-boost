@@ -213,6 +213,7 @@ export default {
   'hmi.map.sea': 'North Sea',
   'hmi.map.zoomIn': 'Zoom in',
   'hmi.map.zoomOut': 'Zoom out',
+  'hmi.map.overview': 'Show the whole farm',
   'privacy.point.hosting': 'The site is hosted on GitHub Pages. GitHub logs visitors\' IP addresses for security purposes.',
   'privacy.point.rights': 'You can at any time ask to see, correct or delete emails you have sent me.',
   'footer.tagline': 'Navigating the future of maritime automation',

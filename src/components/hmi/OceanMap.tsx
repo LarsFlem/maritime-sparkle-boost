@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   MapContainer, GeoJSON, Polyline, Rectangle, Marker, CircleMarker, ZoomControl,
   Tooltip as LeafletTooltip, useMap, useMapEvents,
@@ -6,6 +6,7 @@ import {
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { FeatureCollection } from "geojson";
+import { Maximize2 } from "lucide-react";
 // Coastline: Natural Earth 1:10m land (public domain), cut to the North Sea and
 // simplified. Drawn locally, so the map needs no tile server, no API key and
 // sends nothing about the visitor anywhere.
@@ -29,7 +30,7 @@ interface OceanMapProps {
   onSelect: (id: string) => void;
   getStatusColor: (status: MapTurbine["status"]) => string;
   /** Texts in the page language */
-  labels: { sea: string; zoomIn: string; zoomOut: string };
+  labels: { sea: string; zoomIn: string; zoomOut: string; overview: string };
 }
 
 // North Sea sector — fictional Sector 7G near Norway
@@ -63,11 +64,27 @@ const seaIcon = (name: string) => L.divIcon({
   html: `<div class="hmi-map-sea">${name}</div>`,
 });
 
-const FlyToSelected = ({ turbine }: { turbine: MapTurbine | undefined }) => {
+/**
+ * Flies to a turbine once, when it is selected. The dashboard refreshes the
+ * turbine data several times a second, so this must follow the selected id —
+ * not the turbine object, which is new on every refresh and would restart the
+ * flight each time and fight the zoom buttons.
+ */
+const FlyToSelected = ({ selectedId, turbines }: { selectedId?: string | null; turbines: MapTurbine[] }) => {
   const map = useMap();
+  const turbinesRef = useRef(turbines);
+  turbinesRef.current = turbines;
   useEffect(() => {
-    if (turbine) map.flyTo([turbine.lat, turbine.lng], 7, { duration: 1.2 });
-  }, [turbine, map]);
+    const t = turbinesRef.current.find((x) => x.id === selectedId);
+    if (t) map.flyTo([t.lat, t.lng], Math.max(map.getZoom(), 7), { duration: 0.9 });
+  }, [selectedId, map]);
+  return null;
+};
+
+/** Hands the map instance to the overlay buttons. */
+const MapHandle = ({ onReady }: { onReady: (m: L.Map) => void }) => {
+  const map = useMap();
+  useEffect(() => onReady(map), [map, onReady]);
   return null;
 };
 
@@ -78,10 +95,7 @@ const CentreReadout = ({ onMove }: { onMove: (c: L.LatLng) => void }) => {
 };
 
 const OceanMap = ({ turbines, selectedId, onSelect, getStatusColor, labels }: OceanMapProps) => {
-  const selected = useMemo(
-    () => turbines.find((t) => t.id === selectedId),
-    [turbines, selectedId]
-  );
+  const [map, setMap] = useState<L.Map | null>(null);
   const [centre, setCentre] = useState<{ lat: number; lng: number }>({ lat: CENTER[0], lng: CENTER[1] });
 
   return (
@@ -104,6 +118,7 @@ const OceanMap = ({ turbines, selectedId, onSelect, getStatusColor, labels }: Oc
       >
         <ZoomControl position="topright" zoomInTitle={labels.zoomIn} zoomOutTitle={labels.zoomOut} />
         <CentreReadout onMove={(c) => setCentre({ lat: c.lat, lng: c.lng })} />
+        <MapHandle onReady={setMap} />
         {/* Graticule, one degree of latitude and two of longitude */}
         {GRID_LAT.map((lat) => (
           <Polyline key={`lat${lat}`} positions={[[lat, -15], [lat, 19]]} interactive={false}
@@ -158,10 +173,20 @@ const OceanMap = ({ turbines, selectedId, onSelect, getStatusColor, labels }: Oc
             </CircleMarker>
           );
         })}
-        <FlyToSelected turbine={selected} />
+        <FlyToSelected selectedId={selectedId} turbines={turbines} />
       </MapContainer>
+      {/* Back to the whole farm */}
+      <button
+        type="button"
+        onClick={() => map?.flyTo(CENTER, 6, { duration: 0.9 })}
+        title={labels.overview}
+        aria-label={labels.overview}
+        className="absolute right-[10px] top-[78px] z-[1000] flex h-[30px] w-[30px] items-center justify-center rounded-[4px] border border-border bg-card/85 text-foreground hover:bg-primary/20"
+      >
+        <Maximize2 className="h-3.5 w-3.5" />
+      </button>
       {/* Coordinate overlay */}
-      <div className="pointer-events-none absolute bottom-2 left-2 font-mono text-[9px] uppercase tracking-[0.18em] text-muted-foreground bg-background/60 px-2 py-1 rounded border border-border/40">
+      <div className="pointer-events-none absolute bottom-2 left-2 z-[1000] font-mono text-[9px] uppercase tracking-[0.18em] text-muted-foreground bg-background/60 px-2 py-1 rounded border border-border/40">
         N {centre.lat.toFixed(2)}° · E {centre.lng.toFixed(2)}° · Sector 7G
       </div>
     </div>
